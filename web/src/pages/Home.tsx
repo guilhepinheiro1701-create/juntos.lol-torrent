@@ -43,6 +43,7 @@ import { buildMagnet } from '../catalog/streams'
 import { queueDownload } from '../queue'
 import { isFinished, rememberStart, type RecentEntry } from '../recents'
 import { RecentShelf, useRecents } from '../components/RecentShelf'
+import { MyListGrid } from '../components/MyListGrid'
 import { useSourceMode } from '../settings'
 import { loadingProgress, type StartStage } from '../startProgress'
 import type { CatalogMeta, MetaType } from '../catalog/tmdb'
@@ -595,7 +596,10 @@ export function Home() {
         {view === 'status' ? (
           <FleetStatus />
         ) : view === 'recent' ? (
-          <RecentShelf entries={recents} layout="grid" onResume={resumeRecent} onDetails={recentDetails} t={t} />
+          <>
+            <RecentShelf entries={recents} layout="grid" onResume={resumeRecent} onDetails={recentDetails} t={t} />
+            <MyListGrid onOpen={openTitle} t={t} />
+          </>
         ) : view === 'library' ? (
           <LibraryShelf t={t} onOpened={(roomId) => navigate(`/room/${roomId}`)} onBrowse={() => showView('catalog')} />
         ) : view === 'catalog' ? (

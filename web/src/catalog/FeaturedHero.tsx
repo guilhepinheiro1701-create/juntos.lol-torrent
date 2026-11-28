@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { ChevronLeft, ChevronRight, Play } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Info, Play } from 'lucide-react'
+import { ListButton } from './ListButton'
 import { useT } from '../i18n/useT'
 import type { CatalogMeta } from './tmdb'
 import type { TitleOpen } from './PosterCard'
@@ -117,6 +118,11 @@ export const FeaturedHero = memo(function FeaturedHero({ metas, onOpen }: Featur
                 <Play size={18} aria-hidden="true" />
                 {t('catalog.watch')}
               </button>
+              <button type="button" className="featured-info" onClick={open}>
+                <Info size={18} aria-hidden="true" />
+                <span>{t('catalog.moreInfo')}</span>
+              </button>
+              <ListButton meta={current} className="featured-list" />
             </div>
           </motion.div>
         </AnimatePresence>

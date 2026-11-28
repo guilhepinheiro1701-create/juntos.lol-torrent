@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { animate } from 'motion'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { isGecko } from '../engine'
-import { ChevronLeft, Filter, Play, PlugZap, Puzzle, SearchX, Star, X } from 'lucide-react'
+import { ChevronLeft, Clapperboard, Filter, Play, PlugZap, Puzzle, SearchX, Star, X } from 'lucide-react'
+import { ListButton } from './ListButton'
+import { TrailerDialog } from './TrailerDialog'
 import { Button } from '../ui/Button'
 import { Dropdown } from './Dropdown'
 import { languageName } from './languages'
@@ -90,6 +92,7 @@ export function MetaDetails({ open, mode, focus, onClose, onPickStream, onPlayDi
   const [revealed, setRevealed] = useState(false)
   const [detail, setDetail] = useState<MetaDetail | null>(null)
   const ageRating = useAgeRating(open.meta.type, detail?.imdbId)
+  const [trailerOpen, setTrailerOpen] = useState(false)
   const [detailFailed, setDetailFailed] = useState(false)
   const [detailRetry, setDetailRetry] = useState(0)
   const [season, setSeason] = useState(() => focus?.season ?? recentFor(open.meta.type, [open.meta.id])?.season ?? 1)
@@ -397,6 +400,18 @@ export function MetaDetails({ open, mode, focus, onClose, onPickStream, onPlayDi
             ) : null}
             {detail?.genres.length ? <span>{detail.genres.slice(0, 3).join(' · ')}</span> : null}
           </p>
+          <div className="details-quick">
+            <ListButton meta={{ ...meta, name: detail?.name ?? meta.name, poster: detail?.poster || meta.poster, background: detail?.background || meta.background }} />
+            {detail?.trailers?.length ? (
+              <button type="button" className="details-trailer" onClick={() => setTrailerOpen(true)}>
+                <Clapperboard size={17} aria-hidden="true" />
+                <span>{t('details.trailer')}</span>
+              </button>
+            ) : null}
+          </div>
+          {trailerOpen && detail ? (
+            <TrailerDialog trailers={detail.trailers} title={detail.name} onClose={() => setTrailerOpen(false)} />
+          ) : null}
           {detail?.description ? <p className="details-description">{detail.description}</p> : null}
           {recent ? <ContinueCard entry={recent} videos={detail?.videos ?? []} onPlay={playDirect} t={t} /> : null}
           {detail?.cast.length ? (

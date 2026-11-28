@@ -9,11 +9,15 @@ import { FeaturedHero } from './FeaturedHero'
 import { BrandTiles } from './BrandTiles'
 import { fetchBrand, type Brand } from './brands'
 import { prefetchMetaDetails } from './lazyDetails'
+import { Top10Row } from './Top10Row'
+import { listEntryToMeta, useMyList } from '../myList'
 
 // Curto o bastante para parecer instantaneo enquanto se digita, longo o
 // bastante para nao disparar uma busca por letra.
 const SEARCH_DEBOUNCE_MS = 220
 const FEATURED_COUNT = 6
+// As fileiras cujos 10 primeiros ja aparecem no Top 10: comecam do 11o.
+const TOP10_KEYS = new Set(['movies', 'series'])
 
 interface RowSpec {
   key: string
@@ -82,8 +86,9 @@ export const CatalogBrowser = memo(function CatalogBrowser({ onOpenTitle, compac
   const [results, setResults] = useState<CatalogMeta[] | null>(null)
   const [searching, setSearching] = useState(false)
   const searchSeqRef = useRef(0)
-  const [searchCompact, setSearchCompact] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 620px)').matches)
+  // Comeca recolhida (um botao redondo de busca): aberta, a barra flutuante
+  // cobria o destaque e as produtoras. Um clique - ou "/" - abre e ja foca.
+  const [searchCompact, setSearchCompact] = useState(true)
   const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const focusedRef = useRef(false)
@@ -124,7 +129,6 @@ export const CatalogBrowser = memo(function CatalogBrowser({ onOpenTitle, compac
       if (mobileQuery.matches) return
       if (focusedRef.current || queryRef.current.trim() !== '') return
       if (delta > 4 && y > 40) setSearchCompact(true)
-      else if (delta < -4 || y <= 40) setSearchCompact(false)
     }
     target.addEventListener('scroll', onScroll, { passive: true })
     return () => target.removeEventListener('scroll', onScroll)
@@ -134,6 +138,20 @@ export const CatalogBrowser = memo(function CatalogBrowser({ onOpenTitle, compac
     setSearchCompact(false)
     requestAnimationFrame(() => inputRef.current?.focus())
   }
+
+  // "/" abre a busca de qualquer lugar do catalogo, como nos sites de video.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      event.preventDefault()
+      setSearchCompact(false)
+      requestAnimationFrame(() => inputRef.current?.focus())
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -213,6 +231,8 @@ export const CatalogBrowser = memo(function CatalogBrowser({ onOpenTitle, compac
     setBrand(next)
   }
   const featured = useMemo(() => pickFeatured(rows), [rows])
+  const myList = useMyList()
+  const readyMetas = (key: string) => (rows[key]?.status === 'ready' ? (rows[key] as { metas: CatalogMeta[] }).metas : [])
 
   const enter = reduceMotion
     ? { initial: { opacity: 0 }, animate: { opacity: 1 } }
@@ -261,7 +281,7 @@ export const CatalogBrowser = memo(function CatalogBrowser({ onOpenTitle, compac
                 onFocus={() => { focusedRef.current = true }}
                 onBlur={() => {
                   focusedRef.current = false
-                  if (isMobile() && queryRef.current.trim() === '') setSearchCompact(true)
+                  if (queryRef.current.trim() === '') setSearchCompact(true)
                 }}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
@@ -348,6 +368,17 @@ export const CatalogBrowser = memo(function CatalogBrowser({ onOpenTitle, compac
           )}
           <BrandTiles label={t('catalog.studios')} prevLabel={t('catalog.scrollBack')} nextLabel={t('catalog.scrollForward')} onPick={openBrand} />
           {continueRow}
+          {myList.length > 0 ? (
+            <section className="catalog-row mylist-row" aria-label={t('list.row')}>
+              <h2>{t('list.row')}</h2>
+              <Carousel prevLabel={t('catalog.scrollBack')} nextLabel={t('catalog.scrollForward')}>
+                {myList.map((entry) => (
+                  <PosterCard key={`${entry.type}:${entry.id}`} meta={listEntryToMeta(entry)} onOpen={onOpenTitle} />
+                ))}
+              </Carousel>
+            </section>
+          ) : null}
+          <Top10Row title={t('catalog.top10Movies')} metas={readyMetas('movies')} onOpen={onOpenTitle} />
           {ROWS.map((row) => {
             const state = rows[row.key] ?? { status: 'loading' as const }
             return (
@@ -359,7 +390,7 @@ export const CatalogBrowser = memo(function CatalogBrowser({ onOpenTitle, compac
                     transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
                   >
                     <Carousel prevLabel={t('catalog.scrollBack')} nextLabel={t('catalog.scrollForward')}>
-                      {state.metas.map((meta) => (
+                      {(TOP10_KEYS.has(row.key) && state.metas.length >= 16 ? state.metas.slice(10) : state.metas).map((meta) => (
                         <PosterCard key={`${meta.type}:${meta.id}`} meta={meta} onOpen={onOpenTitle} />
                       ))}
                     </Carousel>
@@ -378,7 +409,9 @@ export const CatalogBrowser = memo(function CatalogBrowser({ onOpenTitle, compac
                 )}
               </section>
             )
-          })}
+          }).flatMap((node, rowIndex) => (rowIndex === 1
+            ? [node, <Top10Row key="top10-series" title={t('catalog.top10Series')} metas={readyMetas('series')} onOpen={onOpenTitle} />]
+            : [node]))}
         </>
       )}
     </div>

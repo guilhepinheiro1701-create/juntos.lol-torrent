@@ -61,6 +61,16 @@ export function BasicPicker({ streams, onWatch, onDownload, live, t }: BasicPick
     const unknown = ranked.filter((stream) => seedsOf(stream) === null)
     const weak = ranked.filter((stream) => seedsOf(stream) === 1)
     const queue = [...alive, ...unknown, ...weak]
+    // Rede de seguranca: se as 3 primeiras da disputa estao fracas, a fonte
+    // mais forte do titulo (qualquer idioma/qualidade) entra na disputa -
+    // melhor tocar legendado do que nao tocar.
+    const strongest = [...ranked].sort((a, b) => (seedsOf(b) ?? -1) - (seedsOf(a) ?? -1))[0]
+    const top3 = queue.slice(0, 3)
+    if (strongest && (seedsOf(strongest) ?? 0) >= 10 && !top3.includes(strongest)
+      && top3.every((stream) => (seedsOf(stream) ?? 0) < 5)) {
+      const rest = queue.filter((stream) => stream !== strongest)
+      return [...rest.slice(0, 2), strongest, ...rest.slice(2)]
+    }
     return queue.length > 0 ? queue : ranked
   }, [ranked, live])
   const best = viable[0]

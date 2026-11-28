@@ -49,6 +49,38 @@ export interface MetaDetail extends CatalogMeta {
   cast: string[]
   director: string[]
   videos: MetaVideo[]
+  /** Trailers no YouTube, os dublados primeiro (o catalogo diz "dub"/"dublado" no titulo). */
+  trailers: MetaTrailer[]
+}
+
+export interface MetaTrailer {
+  ytId: string
+  title: string
+}
+
+const YT_ID = /^[A-Za-z0-9_-]{11}$/
+
+/** Le `trailerStreams` (com titulo) e, sem ele, `trailers` (so o id). */
+export function parseTrailers(value: Record<string, unknown>): MetaTrailer[] {
+  const out: MetaTrailer[] = []
+  const seen = new Set<string>()
+  const add = (ytId: unknown, title: unknown) => {
+    if (typeof ytId !== 'string' || !YT_ID.test(ytId) || seen.has(ytId)) return
+    seen.add(ytId)
+    out.push({ ytId, title: typeof title === 'string' ? title : '' })
+  }
+  if (Array.isArray(value.trailerStreams)) {
+    for (const raw of value.trailerStreams) {
+      if (typeof raw === 'object' && raw !== null) add((raw as Record<string, unknown>).ytId, (raw as Record<string, unknown>).title)
+    }
+  }
+  if (Array.isArray(value.trailers)) {
+    for (const raw of value.trailers) {
+      if (typeof raw === 'object' && raw !== null) add((raw as Record<string, unknown>).source, '')
+    }
+  }
+  const dubbed = (trailer: MetaTrailer) => /dub/i.test(trailer.title)
+  return [...out.filter(dubbed), ...out.filter((trailer) => !dubbed(trailer))].slice(0, 6)
 }
 
 const cache = new Map<string, Promise<unknown>>()
@@ -138,6 +170,7 @@ export function parseMetaDetail(payload: unknown): MetaDetail | null {
     cast: strings(value.cast),
     director: strings(value.director),
     videos,
+    trailers: parseTrailers(value),
   }
 }
 

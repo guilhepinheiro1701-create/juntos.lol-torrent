@@ -11,7 +11,7 @@ vi.mock('./tmdb', async () => {
     fetchMeta: vi.fn(async () => ({
       id: 'tt1', type: 'movie', name: 'Duna', poster: '', releaseInfo: '2021',
       background: '', logo: '', description: '', runtime: '', imdbRating: '',
-      genres: [], cast: [], director: [], videos: [],
+      genres: [], cast: [], director: [], videos: [], trailers: [],
     })),
   }
 })
