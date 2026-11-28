@@ -47,3 +47,4 @@ dump.rdb
 
 # Versao instalada sem git (escrita pelo instalar/atualizar)
 /.versao
+tv-samsung/saida/

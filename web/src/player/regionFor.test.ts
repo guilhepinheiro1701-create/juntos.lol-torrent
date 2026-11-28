@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { regionFor } from './Player'
+import { regionFor } from './regions'
 import type { MediaRegion } from '../types'
 
 const r = (n: number, startMs: number, producedMs: number, growing = false): MediaRegion => ({ n, startMs, producedMs, growing })

@@ -118,3 +118,32 @@ func TestIndexIsNeverCached(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code)
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 }
+
+func TestTvAppHasItsOwnPageAndAssets(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "tv", "assets"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>app</h1>"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "tv", "tv.html"), []byte("<h1>tv</h1>"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "tv", "assets", "tv-abc.js"), []byte("tvjs"), 0o644))
+	server := newServerWithWebDir(t, dir)
+
+	for _, test := range []struct {
+		path   string
+		status int
+		body   string
+	}{
+		{path: "/tv", status: http.StatusOK, body: "<h1>tv</h1>"},
+		{path: "/tv/", status: http.StatusOK, body: "<h1>tv</h1>"},
+		{path: "/tv/qualquer/coisa", status: http.StatusOK, body: "<h1>tv</h1>"},
+		{path: "/tv/assets/tv-abc.js", status: http.StatusOK, body: "tvjs"},
+		{path: "/tv/assets/sumiu.js", status: http.StatusNotFound},
+		{path: "/tvshow", status: http.StatusOK, body: "<h1>app</h1>"},
+	} {
+		rec := httptest.NewRecorder()
+		server.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, test.path, nil))
+		require.Equal(t, test.status, rec.Code, test.path)
+		if test.body != "" {
+			require.Contains(t, rec.Body.String(), test.body, test.path)
+		}
+	}
+}

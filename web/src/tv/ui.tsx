@@ -1,0 +1,77 @@
+import { useCallback, useState, type ReactNode } from 'react'
+import type { CatalogMeta } from '../catalog/tmdb'
+
+const PATHS: Record<string, string> = {
+  home: 'M12 3 2 11h3v9h5v-6h4v6h5v-9h3z',
+  search: 'M10 3a7 7 0 1 1 0 14 7 7 0 0 1 0-14zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm5.3 10.9 5.4 5.4-1.4 1.4-5.4-5.4z',
+  movie: 'M4 4h16v16H4zm2 2v2h2V6zm10 0v2h2V6zM6 10v4h12v-4zm0 6v2h2v-2zm10 0v2h2v-2z',
+  series: 'M3 6h18v12H3zm2 2v8h14V8zm4-6 3 3 3-3 1.4 1.4L13 6h-2L7.6 3.4z',
+  list: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z',
+  check: 'm9.5 16.2-4.2-4.2-1.4 1.4 5.6 5.6 11-11-1.4-1.4z',
+  settings: 'M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM10.6 2h2.8l.5 2.6 1.7.7 2.2-1.5 2 2-1.5 2.2.7 1.7 2.6.5v2.8l-2.6.5-.7 1.7 1.5 2.2-2 2-2.2-1.5-1.7.7-.5 2.6h-2.8l-.5-2.6-1.7-.7-2.2 1.5-2-2 1.5-2.2-.7-1.7L2 13.4v-2.8l2.6-.5.7-1.7L3.8 6.2l2-2 2.2 1.5 1.7-.7z',
+  play: 'M7 4v16l13-8z',
+  info: 'M11 10h2v7h-2zm0-3h2v2h-2zm1-5a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',
+  trailer: 'M4 5h16v14H4zm2 2v10h12V7zm3 2 6 3-6 3z',
+  back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z',
+  del: 'M22 5v14H8l-6-7 6-7zm-2 2H9l-4.3 5L9 17h11zm-8.6 2 2.1 2.1L15.6 9 17 10.4 14.9 12.5 17 14.6l-1.4 1.4-2.1-2.1-2.1 2.1-1.4-1.4 2.1-2.1-2.1-2.1z',
+  space: 'M4 10h2v3h12v-3h2v5H4z',
+}
+
+export function Icon({ name, size = 32 }: { name: keyof typeof PATHS | string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="tv-icon">
+      <path d={PATHS[name] ?? ''} fill="currentColor" />
+    </svg>
+  )
+}
+
+/** Imagem que aparece suave quando carrega (e some sem quebrar quando falha). */
+export function Img({ src, className, alt = '' }: { src?: string; className?: string; alt?: string }) {
+  const [loaded, setLoaded] = useState<string | null>(null)
+  const [broken, setBroken] = useState<string | null>(null)
+  // Uma imagem do cache pode terminar antes do React ligar o onLoad.
+  const check = useCallback((img: HTMLImageElement | null) => {
+    if (img && img.complete && img.naturalWidth > 0) setLoaded(img.getAttribute('src'))
+  }, [])
+  if (!src || broken === src) return <div className={`${className ?? ''} tv-img-missing`} />
+  return <img ref={check} className={`${className ?? ''} tv-img${loaded === src ? ' is-in' : ''}`} src={src} alt={alt} onLoad={() => setLoaded(src)} onError={() => setBroken(src)} />
+}
+
+interface CardProps {
+  meta: CatalogMeta
+  onSelect: (meta: CatalogMeta) => void
+  onFocusMeta?: (meta: CatalogMeta) => void
+}
+
+export function PosterCard({ meta, onSelect, onFocusMeta }: CardProps) {
+  return (
+    <button type="button" className="tv-card tv-poster" data-focus onClick={() => onSelect(meta)} onFocus={() => onFocusMeta?.(meta)}>
+      <Img src={meta.poster} className="tv-poster-img" />
+      {!meta.poster ? <span className="tv-poster-name">{meta.name}</span> : null}
+    </button>
+  )
+}
+
+export function Top10Card({ meta, rank, onSelect, onFocusMeta }: CardProps & { rank: number }) {
+  return (
+    <button type="button" className="tv-card tv-top10" data-focus onClick={() => onSelect(meta)} onFocus={() => onFocusMeta?.(meta)}>
+      <span className="tv-top10-rank">{rank}</span>
+      <span className="tv-top10-poster"><Img src={meta.poster} className="tv-poster-img" /></span>
+    </button>
+  )
+}
+
+export function Row({ title, children, first }: { title: string; children: ReactNode; first?: boolean }) {
+  return (
+    <section className={`tv-row${first ? ' is-first' : ''}`} data-row>
+      <h2 className="tv-row-title">{title}</h2>
+      <div className="tv-row-clip">
+        <div className="tv-row-track" data-track="0">{children}</div>
+      </div>
+    </section>
+  )
+}
+
+export function Spinner() {
+  return <div className="tv-spinner" />
+}

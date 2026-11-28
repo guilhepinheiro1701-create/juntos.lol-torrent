@@ -92,3 +92,26 @@ export function rankStreams(
     .sort((a, b) => b.value - a.value || a.index - b.index)
     .map((entry) => entry.stream)
 }
+
+/**
+ * A fila de tentativas do modo basico (e da TV), a partir do ranking:
+ * vivas conferidas, depois as que ninguem conferiu, depois as de 1 seed; as
+ * de 0 so se nao sobrar nada. E a rede de seguranca: se as 3 primeiras (que
+ * disputam juntas) estao fracas, a fonte mais forte do titulo - qualquer
+ * idioma/qualidade - entra na disputa: melhor tocar legendado do que nao tocar.
+ */
+export function raceQueue(ranked: CatalogStream[], live?: LiveSwarms): CatalogStream[] {
+  const seedsOf = (stream: CatalogStream) => liveSeeds(stream, live)
+  const alive = ranked.filter((stream) => (seedsOf(stream) ?? -1) >= 2)
+  const unknown = ranked.filter((stream) => seedsOf(stream) === null)
+  const weak = ranked.filter((stream) => seedsOf(stream) === 1)
+  const queue = [...alive, ...unknown, ...weak]
+  const strongest = [...ranked].sort((a, b) => (seedsOf(b) ?? -1) - (seedsOf(a) ?? -1))[0]
+  const top3 = queue.slice(0, 3)
+  if (strongest && (seedsOf(strongest) ?? 0) >= 10 && !top3.includes(strongest)
+    && top3.every((stream) => (seedsOf(stream) ?? 0) < 5)) {
+    const rest = queue.filter((stream) => stream !== strongest)
+    return [...rest.slice(0, 2), strongest, ...rest.slice(2)]
+  }
+  return queue.length > 0 ? queue : ranked
+}

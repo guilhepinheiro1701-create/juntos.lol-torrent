@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { reloadVersion } from './Player'
+import { reloadVersion } from './regions'
 
 describe('reloadVersion', () => {
   it('pins the version while the region is still growing', () => {

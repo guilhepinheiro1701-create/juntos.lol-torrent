@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920">
+<title>juntos</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #07080c; color: #f5f6fa;
+    font-family: "SamsungOneUI", "Samsung One", Roboto, Arial, sans-serif; }
+  .screen { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; display: none;
+    flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .screen.on { display: flex; }
+  .brand { font-size: 120px; font-weight: 800; letter-spacing: -3px; color: #7aa4ff; }
+  .msg { margin-top: 30px; font-size: 34px; color: #a7acbb; max-width: 1300px; line-height: 1.45; }
+  .msg b { color: #fff; }
+  .spin { margin-top: 50px; width: 64px; height: 64px; border-radius: 50%; border: 6px solid rgba(255,255,255,.15);
+    border-top-color: #fff; animation: s .9s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .row { display: flex; margin-top: 50px; }
+  .btn { margin: 0 12px; height: 80px; padding: 0 44px; border-radius: 14px; border: 0; font: inherit; font-size: 32px;
+    font-weight: 700; color: #fff; background: rgba(255,255,255,.14); outline: none; }
+  .btn:focus { background: #fff; color: #000; transform: scale(1.06); }
+  .addr { margin-top: 40px; font-size: 56px; font-weight: 700; letter-spacing: 2px; min-height: 70px; }
+  .pad { display: flex; flex-wrap: wrap; width: 640px; margin-top: 30px; justify-content: center; }
+  .pad .btn { width: 180px; margin: 8px; padding: 0; }
+</style>
+</head>
+<body>
+<div class="screen" id="connecting">
+  <div class="brand">juntos</div>
+  <div class="msg">Conectando ao servidor <b id="where"></b></div>
+  <div class="spin"></div>
+</div>
+<div class="screen" id="failed">
+  <div class="brand">juntos</div>
+  <div class="msg">Não encontrei o servidor em <b id="where2"></b>.<br>Ligue o PC, rode <b>start.bat</b> e confira se a TV está no mesmo Wi-Fi.</div>
+  <div class="row">
+    <button class="btn" id="retry">Tentar de novo</button>
+    <button class="btn" id="edit">Mudar endereço</button>
+    <button class="btn" id="quit1">Sair</button>
+  </div>
+</div>
+<div class="screen" id="back">
+  <div class="brand">juntos</div>
+  <div class="row">
+    <button class="btn" id="reopen">Voltar ao juntos</button>
+    <button class="btn" id="quit2">Sair</button>
+  </div>
+</div>
+<div class="screen" id="editor">
+  <div class="msg">Endereço do PC (aparece quando você roda <b>start.bat</b>)</div>
+  <div class="addr" id="typed"></div>
+  <div class="pad" id="pad"></div>
+  <div class="row">
+    <button class="btn" id="save">Salvar</button>
+    <button class="btn" id="cancel">Cancelar</button>
+  </div>
+</div>
+<script>
+(function () {
+  // Trocado pelo instalador (instalar-tv.bat) pelo IP do PC na rede.
+  var BAKED = '__JUNTOS_SERVER__';
+  var KEY = 'juntos.server';
+  var server = '';
+  try { server = localStorage.getItem(KEY) || ''; } catch (e) {}
+  if (!server) server = BAKED.indexOf('__') === 0 ? '' : BAKED;
+
+  function $(id) { return document.getElementById(id); }
+  function show(id) {
+    var all = document.querySelectorAll('.screen');
+    for (var i = 0; i < all.length; i++) all[i].className = 'screen';
+    $(id).className = 'screen on';
+    var first = $(id).querySelector('.btn');
+    if (first) first.focus();
+  }
+  function base() { return 'http://' + server + (server.indexOf(':') < 0 ? ':8099' : ''); }
+  function exit() {
+    try { tizen.application.getCurrentApplication().exit(); } catch (e) { window.close(); }
+  }
+
+  function connect() {
+    if (!server) { openEditor(); return; }
+    $('where').textContent = base();
+    $('where2').textContent = base();
+    show('connecting');
+    // Uma imagem do servidor como sonda: nao depende de CORS nem da politica
+    // de rede do widget para XHR.
+    var done = false;
+    var probe = new Image();
+    var timer = setTimeout(function () { if (!done) { done = true; show('failed'); } }, 8000);
+    probe.onload = function () {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { sessionStorage.setItem('juntos.opened', '1'); } catch (e) {}
+      location.href = base() + '/tv/';
+    };
+    probe.onerror = function () { if (done) return; done = true; clearTimeout(timer); show('failed'); };
+    probe.src = base() + '/favicon.svg?t=' + Date.now();
+  }
+
+  // Editor de endereco com o controle: digitos, ponto e apagar.
+  var typed = '';
+  function openEditor() {
+    typed = server;
+    $('typed').textContent = typed || '192.168.';
+    if (!typed) typed = '192.168.';
+    show('editor');
+  }
+  var keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'];
+  for (var k = 0; k < keys.length; k++) {
+    (function (label) {
+      var b = document.createElement('button');
+      b.className = 'btn';
+      b.textContent = label;
+      b.onclick = function () {
+        typed = label === '⌫' ? typed.slice(0, -1) : (typed + label).slice(0, 21);
+        $('typed').textContent = typed;
+      };
+      $('pad').appendChild(b);
+    })(keys[k]);
+  }
+  $('save').onclick = function () {
+    server = typed.replace(/[^0-9.:]/g, '');
+    try { localStorage.setItem(KEY, server); } catch (e) {}
+    connect();
+  };
+  $('cancel').onclick = connect;
+  $('retry').onclick = connect;
+  $('edit').onclick = openEditor;
+  $('reopen').onclick = connect;
+  $('quit1').onclick = exit;
+  $('quit2').onclick = exit;
+
+  // Setas movem entre os botoes visiveis, pela posicao na tela.
+  document.addEventListener('keydown', function (event) {
+    var code = event.keyCode;
+    if (code === 10009 || code === 27 || code === 8) {
+      event.preventDefault();
+      if ($('editor').className.indexOf('on') >= 0) { connect(); return; }
+      exit();
+      return;
+    }
+    var dir = { 37: [-1, 0], 38: [0, -1], 39: [1, 0], 40: [0, 1] }[code];
+    if (!dir) return;
+    event.preventDefault();
+    var on = document.querySelector('.screen.on');
+    if (!on) return;
+    var list = on.querySelectorAll('.btn');
+    var cur = document.activeElement;
+    if (!cur || cur.className.indexOf('btn') < 0) { if (list[0]) list[0].focus(); return; }
+    var a = cur.getBoundingClientRect();
+    var ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    var best = null, score = 1e9;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] === cur) continue;
+      var r = list[i].getBoundingClientRect();
+      var dx = r.left + r.width / 2 - ax, dy = r.top + r.height / 2 - ay;
+      var along = dx * dir[0] + dy * dir[1];
+      if (along <= 1) continue;
+      var side = Math.abs(dir[0] ? dy : dx);
+      var s = along + side * 3;
+      if (s < score) { score = s; best = list[i]; }
+    }
+    if (best) best.focus();
+  });
+
+  // Voltou do app (Voltar na tela inicial do juntos): pergunta em vez de reabrir.
+  var opened = false;
+  try { opened = sessionStorage.getItem('juntos.opened') === '1'; } catch (e) {}
+  if (opened && server) show('back');
+  else connect();
+})();
+</script>
+</body>
+</html>

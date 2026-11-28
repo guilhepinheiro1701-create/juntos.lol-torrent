@@ -137,6 +137,10 @@ func registerFrontend(r *gin.Engine, webDir string) {
 	}
 	r.Static("/assets", filepath.Join(webDir, "assets"))
 	r.Static("/docs", filepath.Join(webDir, "docs"))
+	// O app da TV (web/tv.html) sai num pacote proprio, compilado para o
+	// navegador antigo das Smart TVs; mora em /tv/ e tem as proprias rotas.
+	tvPage := filepath.Join(webDir, "tv", "tv.html")
+	r.Static("/tv/assets", filepath.Join(webDir, "tv", "assets"))
 	entries, _ := os.ReadDir(webDir)
 	for _, entry := range entries {
 		if entry.IsDir() || entry.Name() == "index.html" {
@@ -156,6 +160,17 @@ func registerFrontend(r *gin.Engine, webDir string) {
 			strings.HasPrefix(path, "/ws/") || strings.HasPrefix(path, "/docs/") {
 			c.Status(http.StatusNotFound)
 			return
+		}
+		if path == "/tv" || strings.HasPrefix(path, "/tv/") {
+			if strings.HasPrefix(path, "/tv/assets/") {
+				c.Status(http.StatusNotFound)
+				return
+			}
+			if _, err := os.Stat(tvPage); err == nil {
+				c.Header("Cache-Control", "no-store")
+				c.File(tvPage)
+				return
+			}
 		}
 		// The page names its assets by content hash, so it must never be the
 		// stale half of the pair: a cached index.html asking for files that a

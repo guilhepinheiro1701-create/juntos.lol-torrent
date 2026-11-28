@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Download, LoaderCircle, Play, ShieldAlert, Sparkles } from 'lucide-react'
-import { availableLanguages, availableQualities, rankStreams, type LanguageChoice, type QualityChoice } from './autoPick'
+import { availableLanguages, availableQualities, raceQueue, rankStreams, type LanguageChoice, type QualityChoice } from './autoPick'
 import type { CatalogStream } from './streams'
 import { liveSeeds, type LiveSwarms } from './swarmHealth'
 
@@ -55,24 +55,7 @@ export function BasicPicker({ streams, onWatch, onDownload, live, t }: BasicPick
   // outra: ai vao as de 1 seed, e por ultimo todas.
   // Ordem da fila: vivas conferidas, depois as que ninguem conferiu, depois
   // as de 1 seed; as de 0 so se nao sobrar nada.
-  const viable = useMemo(() => {
-    const seedsOf = (stream: CatalogStream) => liveSeeds(stream, live)
-    const alive = ranked.filter((stream) => (seedsOf(stream) ?? -1) >= 2)
-    const unknown = ranked.filter((stream) => seedsOf(stream) === null)
-    const weak = ranked.filter((stream) => seedsOf(stream) === 1)
-    const queue = [...alive, ...unknown, ...weak]
-    // Rede de seguranca: se as 3 primeiras da disputa estao fracas, a fonte
-    // mais forte do titulo (qualquer idioma/qualidade) entra na disputa -
-    // melhor tocar legendado do que nao tocar.
-    const strongest = [...ranked].sort((a, b) => (seedsOf(b) ?? -1) - (seedsOf(a) ?? -1))[0]
-    const top3 = queue.slice(0, 3)
-    if (strongest && (seedsOf(strongest) ?? 0) >= 10 && !top3.includes(strongest)
-      && top3.every((stream) => (seedsOf(stream) ?? 0) < 5)) {
-      const rest = queue.filter((stream) => stream !== strongest)
-      return [...rest.slice(0, 2), strongest, ...rest.slice(2)]
-    }
-    return queue.length > 0 ? queue : ranked
-  }, [ranked, live])
+  const viable = useMemo(() => raceQueue(ranked, live), [ranked, live])
   const best = viable[0]
   const bestLive = best ? liveSeeds(best, live) : null
   // Pediu dublado, mas nenhuma dublada esta viva: vai a outra, e diz.

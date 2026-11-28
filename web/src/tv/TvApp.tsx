@@ -1,0 +1,286 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CatalogMeta, MetaDetail, MetaVideo } from '../catalog/tmdb'
+import { translate } from '../i18n/useT'
+import { isTorrentError, torrentErrorKey } from '../torrentErrors'
+import { Browse } from './Browse'
+import { HOME_ROWS, MOVIE_ROWS, SERIES_ROWS } from './data'
+import { Details } from './Details'
+import { KEY, focusElement, focusFirst, isKey, move, rememberContent, type Direction } from './focus'
+import { MyListScreen, Search } from './Search'
+import { SettingsScreen } from './SettingsScreen'
+import { NoSourcesError, episodeName, startTitle, type StartStage } from './start'
+import { TvPlayer } from './TvPlayer'
+import { Icon, Img, Spinner } from './ui'
+
+type Section = 'search' | 'home' | 'movies' | 'series' | 'list' | 'settings'
+
+type Layer =
+  | { kind: 'details'; item: CatalogMeta; back: HTMLElement | null }
+  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; back: HTMLElement | null }
+  | { kind: 'trailer'; ytId: string; back: HTMLElement | null }
+
+type NewLayer = Layer extends infer L ? (L extends Layer ? Omit<L, 'back'> : never) : never
+
+interface Starting {
+  title: string
+  subtitle?: string
+  backdrop?: string
+  stage: StartStage
+  abort: AbortController
+}
+
+const NAV: Array<{ key: Section; label: string; icon: string }> = [
+  { key: 'search', label: 'Buscar', icon: 'search' },
+  { key: 'home', label: 'Início', icon: 'home' },
+  { key: 'movies', label: 'Filmes', icon: 'movie' },
+  { key: 'series', label: 'Séries', icon: 'series' },
+  { key: 'list', label: 'Minha lista', icon: 'list' },
+  { key: 'settings', label: 'Configurações', icon: 'settings' },
+]
+
+const STAGES: Record<StartStage, string> = {
+  search: 'Procurando as melhores fontes…',
+  connect: 'Conectando…',
+  retry: 'Essa fonte não respondeu, tentando outra…',
+  open: 'Abrindo o vídeo…',
+}
+
+const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
+
+interface TizenWindow {
+  tizen?: {
+    tvinputdevice?: { registerKey: (key: string) => void }
+    application?: { getCurrentApplication: () => { exit: () => void } }
+  }
+}
+
+/** Sem isso o controle Samsung nao manda as teclas de midia para a pagina. */
+function registerRemoteKeys() {
+  const tizen = (window as unknown as TizenWindow).tizen
+  for (const key of ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward']) {
+    try { tizen?.tvinputdevice?.registerKey(key) } catch {}
+  }
+}
+
+function exitApp() {
+  const tizen = (window as unknown as TizenWindow).tizen
+  try { tizen?.application?.getCurrentApplication().exit(); return } catch {}
+  history.back()
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof NoSourcesError) return 'Nenhuma fonte disponível para este título agora. Tente outro título ou mais tarde.'
+  if (isTorrentError(error)) return translate('pt-BR', torrentErrorKey(error))
+  return 'Não foi possível abrir este título. Confira se o PC com o servidor está ligado e tente de novo.'
+}
+
+export function TvApp() {
+  const [section, setSection] = useState<Section>('home')
+  const [visited, setVisited] = useState<Set<Section>>(() => new Set(['home']))
+  const [layers, setLayers] = useState<Layer[]>([])
+  const [starting, setStarting] = useState<Starting | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const [confirmExit, setConfirmExit] = useState(false)
+  const toastTimer = useRef(0)
+  const navRef = useRef<HTMLElement>(null)
+
+  useEffect(registerRemoteKeys, [])
+
+  const say = useCallback((message: string) => {
+    setToast(message)
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), 6_000)
+  }, [])
+
+  const push = useCallback((layer: NewLayer) => {
+    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setLayers((stack) => [...stack, { ...layer, back } as Layer])
+  }, [])
+
+  const pop = useCallback(() => {
+    setLayers((stack) => {
+      const top = stack[stack.length - 1]
+      if (top?.back) {
+        const target = top.back
+        window.setTimeout(() => { if (target.isConnected) focusElement(target, false) }, 30)
+      }
+      return stack.slice(0, -1)
+    })
+  }, [])
+
+  const open = useCallback((item: CatalogMeta) => push({ kind: 'details', item }), [push])
+
+  const play = useCallback((detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number) => {
+    const abort = new AbortController()
+    const subtitle = video ? `T${video.season}:E${video.episode}${video.name ? ` · ${video.name}` : ''}` : undefined
+    const backdrop = detail.background || detail.poster
+    setStarting({ title: detail.name, subtitle, backdrop, stage: 'search', abort })
+    startTitle(detail, video, abort.signal, (stage) => setStarting((now) => (now && now.abort === abort ? { ...now, stage } : now)), resumeAtMs)
+      .then((roomId) => {
+        if (abort.signal.aborted) return
+        setStarting(null)
+        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop })
+      }, (error: unknown) => {
+        if (abort.signal.aborted) return
+        console.error('tv start failed', error)
+        setStarting(null)
+        say(errorMessage(error))
+      })
+  }, [push, say])
+
+  const goSection = useCallback((next: Section) => {
+    setSection(next)
+    setVisited((seen) => (seen.has(next) ? seen : new Set([...seen, next])))
+  }, [])
+
+  // Ao trocar de secao, o foco vai para o conteudo dela.
+  const sectionRefs = useRef<Partial<Record<Section, HTMLDivElement | null>>>({})
+  useEffect(() => {
+    const root = sectionRefs.current[section]
+    if (root && navRef.current?.contains(document.activeElement)) {
+      const timer = window.setTimeout(() => {
+        if (!navRef.current?.contains(document.activeElement)) return
+        const list = root.querySelectorAll('[data-focus]')
+        if (list.length > 0) focusFirst(root)
+      }, 60)
+      return () => window.clearTimeout(timer)
+    }
+  }, [section])
+
+  const top = layers[layers.length - 1]
+  const playerOn = top?.kind === 'player'
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
+      if (playerOn && !starting) return // o player cuida das proprias teclas
+      if (isKey(event, KEY.back)) {
+        event.preventDefault()
+        if (starting) { starting.abort.abort(); setStarting(null); return }
+        if (confirmExit) { setConfirmExit(false); return }
+        if (layers.length > 0) { pop(); return }
+        const inNav = navRef.current?.contains(document.activeElement)
+        if (!inNav) {
+          rememberContent(document.activeElement as HTMLElement | null)
+          const current = navRef.current?.querySelector<HTMLElement>('.tv-nav-item.is-on')
+          focusElement(current ?? null, false)
+          return
+        }
+        if (section !== 'home') { goSection('home'); return }
+        setConfirmExit(true)
+        return
+      }
+      if (starting) { event.preventDefault(); return }
+      const direction = ARROWS[event.key]
+      if (direction) {
+        event.preventDefault()
+        move(direction)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [layers.length, playerOn, starting, confirmExit, section, pop, goSection])
+
+  useEffect(() => {
+    if (confirmExit) window.setTimeout(() => focusFirst(document.querySelector('.tv-confirm') ?? document), 20)
+  }, [confirmExit])
+
+  // Algo sempre focado: se o foco caiu no vazio (tela trocou), volta.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.activeElement && document.activeElement !== document.body) return
+      if (starting || playerOn) return
+      const layer = document.querySelector('[data-layer-top]')
+      if (layer) focusFirst(layer)
+    }, 800)
+    return () => window.clearInterval(timer)
+  }, [starting, playerOn])
+
+  const baseOnTop = layers.length === 0 && !starting && !confirmExit
+
+  return (
+    <div className="tv-app">
+      <div className={`tv-base${layers.length > 0 ? ' is-covered' : ''}`} data-layer-top={baseOnTop ? true : undefined}>
+        <nav className="tv-nav" ref={navRef} data-nav>
+          <div className="tv-nav-brand"><span className="tv-nav-mark">j</span><span className="tv-nav-word">juntos</span></div>
+          <div className="tv-nav-items">
+            {NAV.map((item) => (
+              <button key={item.key} type="button" data-focus className={`tv-nav-item${section === item.key ? ' is-on' : ''}`} data-nav-current={section === item.key ? true : undefined}
+                onClick={() => goSection(item.key)}>
+                <Icon name={item.icon} size={36} />
+                <span className="tv-nav-label">{item.label}</span>
+              </button>
+            ))}
+          </div>
+        </nav>
+        <main className="tv-main">
+          {Array.from(visited).map((key) => (
+            <div key={key} className="tv-section" ref={(el) => { sectionRefs.current[key] = el }} style={key === section ? undefined : { display: 'none' }}>
+              {key === 'home' ? <Browse rows={HOME_ROWS} personal active={key === section && baseOnTop} onOpen={open} /> : null}
+              {key === 'movies' ? <Browse rows={MOVIE_ROWS} active={key === section && baseOnTop} onOpen={open} /> : null}
+              {key === 'series' ? <Browse rows={SERIES_ROWS} active={key === section && baseOnTop} onOpen={open} /> : null}
+              {key === 'search' ? <Search active={key === section && baseOnTop} onOpen={open} /> : null}
+              {key === 'list' ? <MyListScreen active={key === section && baseOnTop} onOpen={open} /> : null}
+              {key === 'settings' ? <SettingsScreen active={key === section && baseOnTop} /> : null}
+            </div>
+          ))}
+        </main>
+      </div>
+
+      {layers.map((layer, index) => {
+        const isTop = index === layers.length - 1 && !starting
+        const hidden = index < layers.length - 1
+        const key = `${layer.kind}-${index}`
+        if (layer.kind === 'details') {
+          return (
+            <div key={key} className="tv-layer" data-layer-top={isTop ? true : undefined} style={hidden ? { display: 'none' } : undefined}>
+              <Details item={layer.item} active={isTop} onPlay={play} onTrailer={(ytId) => push({ kind: 'trailer', ytId })} />
+            </div>
+          )
+        }
+        if (layer.kind === 'trailer') {
+          return (
+            <div key={key} className="tv-layer tv-trailer" data-layer-top={isTop ? true : undefined}>
+              <iframe title="Trailer" tabIndex={-1} allow="autoplay; encrypted-media" referrerPolicy="strict-origin-when-cross-origin"
+                src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(layer.ytId)}?autoplay=1&rel=0&modestbranding=1&hl=pt-BR&cc_lang_pref=pt`} />
+              <div className="tv-trailer-hint">Aperte Voltar para sair do trailer</div>
+            </div>
+          )
+        }
+        return (
+          <div key={key} className="tv-layer">
+            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} onExit={pop} />
+          </div>
+        )
+      })}
+
+      {starting ? (
+        <div className="tv-starting" data-layer-top>
+          {starting.backdrop ? <Img src={starting.backdrop} className="tv-starting-art" /> : null}
+          <div className="tv-starting-shade" />
+          <div className="tv-starting-body">
+            <h1>{starting.title}</h1>
+            {starting.subtitle ? <p className="tv-starting-sub">{starting.subtitle}</p> : null}
+            <Spinner />
+            <p className="tv-starting-stage">{STAGES[starting.stage]}</p>
+            <p className="tv-hint">Voltar cancela</p>
+          </div>
+        </div>
+      ) : null}
+
+      {confirmExit ? (
+        <div className="tv-confirm-wrap" data-layer-top>
+          <div className="tv-confirm">
+            <h2>Sair do juntos?</h2>
+            <div className="tv-actions">
+              <button type="button" className="tv-btn" data-focus data-autofocus onClick={() => setConfirmExit(false)}><span>Continuar aqui</span></button>
+              <button type="button" className="tv-btn is-primary" data-focus onClick={exitApp}><span>Sair</span></button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {toast ? <div className="tv-toast" role="status">{toast}</div> : null}
+    </div>
+  )
+}
