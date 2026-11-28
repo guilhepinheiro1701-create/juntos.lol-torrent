@@ -26,12 +26,10 @@ RUN wget -q -O cli.bin "$TIZEN_CLI" \
 ENV PATH=${PATH}:/home/juntos/tizen-studio/tools/ide/bin:/home/juntos/tizen-studio/tools
 
 # Certificado de autor proprio (o de distribuidor e o publico do Tizen). As
-# senhas vao direto no profiles.xml: sem chaveiro do sistema dentro do
-# container, o CLI nao acharia os arquivos .pwd.
+# senhas vao para o profiles.xml no instalar.sh.
 RUN tizen certificate -a juntos -p juntoslocal -c BR -s SP -ct SaoPaulo -o juntos -n juntos -e tv@juntos.local -f juntos \
  && tizen security-profiles add -n juntos -a /home/juntos/tizen-studio-data/keystore/author/juntos.p12 -p juntoslocal \
- && sed -i 's|/home/juntos/tizen-studio-data/keystore/author/juntos.pwd|juntoslocal|g' /home/juntos/tizen-studio-data/profile/profiles.xml \
- && sed -i 's|/home/juntos/tizen-studio/tools/certificate-generator/certificates/distributor/tizen-distributor-signer.pwd|tizenpkcs12passfordsigner|g' /home/juntos/tizen-studio-data/profile/profiles.xml
+ && cat /home/juntos/tizen-studio-data/profile/profiles.xml
 
 COPY --chown=juntos:juntos widget /home/juntos/widget
 COPY --chown=juntos:juntos instalar.sh /home/juntos/instalar.sh

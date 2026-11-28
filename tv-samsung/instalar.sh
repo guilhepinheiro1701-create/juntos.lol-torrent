@@ -12,15 +12,37 @@ work=$(mktemp -d)
 cp -r /home/juntos/widget/. "$work/"
 sed -i "s|__JUNTOS_SERVER__|${SERVER}|g" "$work/index.html"
 
-say '[..] Empacotando e assinando o app...'
-if ! tizen package -t wgt -s juntos -- "$work" > /tmp/package.log 2>&1; then
-  cat /tmp/package.log
-  say '[x] Nao consegui empacotar o app.'
-  exit 3
+# As senhas do perfil de assinatura, direto no profiles.xml: sem chaveiro do
+# sistema dentro do container, o CLI nao consegue ler os arquivos .pwd. Feito
+# aqui por padrao (e nao por caminho exato), porque o formato muda entre versoes.
+profiles=/home/juntos/tizen-studio-data/profile/profiles.xml
+if [ -f "$profiles" ]; then
+  sed -i -E '/distributor="0"/ s|password="[^"]*"|password="juntoslocal"|' "$profiles"
+  sed -i -E '/distributor="1"/ s|password="[^"]*"|password="tizenpkcs12passfordsigner"|' "$profiles"
 fi
-wgt=$(ls "$work"/*.wgt 2>/dev/null | head -n 1)
-if [ -z "$wgt" ]; then cat /tmp/package.log; say '[x] O pacote .wgt nao foi gerado.'; exit 3; fi
-cp "$wgt" "$work/juntos.wgt" 2>/dev/null || true
+log=/home/juntos/tizen-studio-data/cli/logs/cli.log
+
+falhou() {
+  say "[x] $1"
+  echo '----- package.log -----'; cat /tmp/package.log 2>/dev/null
+  echo '----- cli.log (fim) -----'; tail -n 60 "$log" 2>/dev/null
+  echo '----- profiles.xml -----'; cat "$profiles" 2>/dev/null
+  exit 3
+}
+
+say '[..] Empacotando e assinando o app...'
+# Primeiro o caminho do Tizen Studio (build-web gera .buildResult, que e o
+# que se empacota); se a versao do CLI nao gostar, empacota a pasta direto.
+wgt=''
+if tizen build-web -- "$work" > /tmp/package.log 2>&1 && [ -d "$work/.buildResult" ]; then
+  tizen package -t wgt -s juntos -o "$work" -- "$work/.buildResult" >> /tmp/package.log 2>&1
+  wgt=$(ls "$work"/*.wgt 2>/dev/null | head -n 1)
+fi
+if [ -z "$wgt" ]; then
+  tizen package -t wgt -s juntos -- "$work" >> /tmp/package.log 2>&1
+  wgt=$(ls "$work"/*.wgt 2>/dev/null | head -n 1)
+fi
+[ -n "$wgt" ] || falhou 'Nao consegui empacotar o app.'
 if [ -d /out ]; then cp "$wgt" /out/juntos.wgt && say '[ok] Copia do pacote em tv-samsung\saida\juntos.wgt'; fi
 
 if [ -z "${TV_IP:-}" ]; then say '[ok] Pacote pronto (sem TV_IP, nao instalei).'; exit 0; fi
