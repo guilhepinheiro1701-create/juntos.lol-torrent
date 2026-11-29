@@ -51,7 +51,7 @@ export class PluginRunError extends Error {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000
-const DEFAULT_MAX_REQUESTS = 32
+const DEFAULT_MAX_REQUESTS = 48
 
 export function runPlugin(options: RunPluginOptions): Promise<unknown> {
   const { hosts, selfOrigin, spawn, fetchUrl } = options

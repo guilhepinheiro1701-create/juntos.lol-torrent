@@ -25,8 +25,8 @@
 
 export const manifest = {
   id: 'juntos-torrent-sources',
-  name: 'Fontes BR (BeTor, Peerflix, Mico-Leão...) + Torrentio + Comet',
-  version: '4.5.0',
+  name: 'Fontes BR (BeTor, Pleiades, Mico-Leão...) + Torrentio + TPB',
+  version: '4.6.0',
   // Every host this plugin may ever reach. The page compares the hostname of
   // each request against this list by exact equality, on the URL asked for and
   // again on the URL the answer came from, so a host added to PROVIDERS later
@@ -44,6 +44,10 @@ export const manifest = {
     'v3-cinemeta.strem.io',
     'addon.peerflix.mov',
     'stremio-betor.onrender.com',
+    'pleiadesstream.duckdns.org',
+    'torrentsdb.com',
+    'apibay.org',
+    'eztvx.to',
   ],
   updateUrl: 'https://github.com/guilhepinheiro1701-create/juntos.lol-torrent',
 }
@@ -184,6 +188,36 @@ function fromIndexer(raw, site) {
   return /^[0-9a-f]{40}$/i.test(hash) ? { ...stream, infoHash: hash.toLowerCase() } : { ...stream, url: magnet }
 }
 
+/** Uma linha do apibay: `[{name, info_hash, seeders, size}]`; sem resultado vem id "0". */
+export function fromPirateBay(raw) {
+  if (typeof raw !== 'object' || raw === null || raw.id === '0') return null
+  const hash = typeof raw.info_hash === 'string' ? raw.info_hash : ''
+  if (!/^[0-9a-f]{40}$/i.test(hash)) return null
+  const seeds = Number(raw.seeders)
+  const bytes = Number(raw.size)
+  const stats = []
+  if (Number.isFinite(seeds)) stats.push(`👤 ${Math.trunc(seeds)}`)
+  if (Number.isFinite(bytes) && bytes > 0) stats.push(`💾 ${humanSize(bytes)}`)
+  stats.push('⚙️ The Pirate Bay')
+  const name = String(raw.name ?? 'sem título')
+  return { name: 'TPB', title: `${name}\n${stats.join(' ')}`, infoHash: hash.toLowerCase(), behaviorHints: { filename: name } }
+}
+
+/** Uma linha do EZTV, so se for o episodio pedido (ele manda a serie inteira). */
+export function fromEztv(raw, ctx) {
+  if (typeof raw !== 'object' || raw === null) return null
+  const hash = typeof raw.hash === 'string' ? raw.hash : ''
+  if (!/^[0-9a-f]{40}$/i.test(hash)) return null
+  const [, s, e] = String(ctx?.id ?? '').split(':').map(Number)
+  if (Number(raw.season) !== s || Number(raw.episode) !== e) return null
+  const bytes = Number(raw.size_bytes)
+  const stats = [`👤 ${Math.trunc(Number(raw.seeds) || 0)}`]
+  if (Number.isFinite(bytes) && bytes > 0) stats.push(`💾 ${humanSize(bytes)}`)
+  stats.push('⚙️ EZTV')
+  const name = String(raw.filename || raw.title || 'sem título')
+  return { name: 'EZTV', title: `${name}\n${stats.join(' ')}`, infoHash: hash.toLowerCase() }
+}
+
 /** The indexer answers `{results, count}`, not `{streams}`. */
 const indexerProvider = (site, label) => ({
   name: `Indexer · ${label}`,
@@ -255,12 +289,40 @@ const PROVIDERS = [
       { base: 'https://addon.peerflix.mov', config: 'language=pt' },
     ],
   },
+  {
+    // O preset brasileiro do proprio Torrentio (comando, bludv, micoleao,
+    // portugues primeiro): outra ordenacao e outro limite que o nosso, e acha
+    // releases DUAL que a configuracao generica deixa de fora.
+    name: 'Torrentio Brazuca',
+    mirrors: [
+      { base: 'https://torrentio.strem.fun/brazuca', config: null },
+    ],
+  },
+  {
+    // Addon brasileiro, dublado e legendado, filmes e series.
+    name: 'PleiadesStream',
+    mirrors: [
+      { base: 'https://pleiadesstream.duckdns.org/addon/torrents', config: null },
+    ],
+  },
   indexerProvider('bludv', 'BluDV'),
   indexerProvider('comando_torrents', 'Comando'),
   indexerProvider('rede_torrent', 'Rede Torrent'),
   indexerProvider('vaca_torrent', 'Vaca Torrent'),
   indexerProvider('starck-filmes', 'Starck Filmes'),
   indexerProvider('torrent-dos-filmes', 'Torrent dos Filmes'),
+  {
+    // A busca unificada do indexador: o cache de tudo que ele ja raspou de
+    // todos os sites BR, inclusive paginas que o site de hoje nao mostra mais.
+    name: 'Indexer · Acervo BR',
+    needsTitle: true,
+    adapt: (body) => (Array.isArray(body.results)
+      ? body.results.map((raw) => fromIndexer(raw, 'Acervo BR')).filter((s) => s !== null)
+      : null),
+    mirrors: [{
+      url: (ctx) => (ctx.title === '' ? null : `${INDEXER_BASE}/search?q=${encodeURIComponent(ctx.title)}&limit=40`),
+    }],
+  },
   {
     name: 'Torrentio',
     mirrors: [
@@ -273,6 +335,28 @@ const PROVIDERS = [
       // server: `PLUGIN_FETCH_PROXY`.)
       { base: 'https://torrentio.elfhosted.com', config: TORRENTIO_CONFIG },
     ],
+  },
+  {
+    // 23 rastreadores (1337x, TPB, YTS, RARBG, Knaben...) num addon so:
+    // releases em alta qualidade, inclusive 4K e remux.
+    name: 'TorrentsDB',
+    mirrors: [
+      { base: 'https://torrentsdb.com', config: null },
+    ],
+  },
+  {
+    // The Pirate Bay, pela API publica (apibay), buscando direto pelo IMDb.
+    name: 'The Pirate Bay',
+    textual: true,
+    adapt: (body) => (Array.isArray(body) ? body.map(fromPirateBay).filter((s) => s !== null) : null),
+    mirrors: [{ url: (ctx) => (/^tt\d+$/.test(ctx.imdb) ? `https://apibay.org/q.php?q=${ctx.imdb}` : null) }],
+  },
+  {
+    // EZTV: o maior acervo de episodios de series, pelo IMDb.
+    name: 'EZTV',
+    types: ['series'],
+    adapt: (body, ctx) => (Array.isArray(body.torrents) ? body.torrents.map((raw) => fromEztv(raw, ctx)).filter((s) => s !== null) : null),
+    mirrors: [{ url: (ctx) => (/^tt\d+$/.test(ctx.imdb) ? `https://eztvx.to/api/get-torrents?imdb_id=${ctx.imdb.slice(2)}&limit=100` : null) }],
   },
   {
     name: 'Comet',
@@ -388,7 +472,7 @@ async function ask(api, provider, mirror, ctx) {
   // Quem busca por texto (o indexador) devolve tudo com o nome da serie:
   // pacotes de outras temporadas, episodios vizinhos. So fica o que pode ser
   // o episodio pedido.
-  const fits = provider.needsTitle && ctx.type === 'series' ? (raw) => episodeFits(raw, ctx.id) : () => true
+  const fits = (provider.needsTitle || provider.textual) && ctx.type === 'series' ? (raw) => episodeFits(raw, ctx.id) : () => true
   return all.filter((raw) => !isNotice(raw) && fits(raw)).slice(0, MAX_PER_PROVIDER)
 }
 
@@ -414,7 +498,7 @@ export function episodeFits(raw, id) {
 }
 
 async function askRaw(api, provider, mirror, ctx) {
-  const adapt = provider.adapt ?? stremioStreams
+  const adapt = provider.adapt ? (body) => provider.adapt(body, ctx) : stremioStreams
   if (mirror.url) {
     const url = mirror.url(ctx)
     return url === null ? [] : (await fetchStreams(api, url, adapt)) ?? []
@@ -570,7 +654,8 @@ function attribute(stream, provider) {
  *
  * DTS is deliberately not on this list: the matrix takes it and converts.
  */
-const UNPLAYABLE_AUDIO = /\btrue[\s._-]?hd\b|\batmos\b/i
+// Sem \b no fim: "TrueHD7.1" e "TrueHD.Atmos" grudam o numero no nome.
+const UNPLAYABLE_AUDIO = /\btrue[\s._-]?hd|\batmos\b/i
 
 /** False when the release name says it carries audio the worker will refuse. */
 function preparable(stream) {
@@ -633,7 +718,7 @@ export async function streams(target, api) {
   const title = asking.some((provider) => provider.needsTitle) && remaining() > 0
     ? await withDeadline(lookupTitle(api, type, target.id), remaining())
     : null
-  const ctx = { type, id, title: typeof title === 'string' ? title : '' }
+  const ctx = { type, id, imdb: target.id, title: typeof title === 'string' ? title : '' }
 
   const answers = await Promise.all(asking.map(async (provider) => {
     const found = await askProvider(api, provider, ctx, remaining)

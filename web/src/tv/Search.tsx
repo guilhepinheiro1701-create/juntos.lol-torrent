@@ -89,10 +89,12 @@ export function Search({ active, onOpen }: { active: boolean; onOpen: (meta: Cat
         </div>
       </div>
       <div className="tv-search-results" data-scroll="40">
+        <div className="tv-scroll-inner">
         {busy ? <div className="tv-center"><Spinner /></div> : null}
         {!busy && results && results.length === 0 ? <p className="tv-empty">Nada encontrado para “{query.trim()}”.</p> : null}
         {!busy && results && results.length > 0 ? <><h2 className="tv-row-title">Resultados</h2><Grid metas={results} onOpen={onOpen} /></> : null}
         {!results && !busy ? <p className="tv-empty">Digite o nome de um filme, série ou ator.</p> : null}
+        </div>
       </div>
     </div>
   )
@@ -107,10 +109,12 @@ export function MyListScreen({ active, onOpen }: { active: boolean; onOpen: (met
   return (
     <div className="tv-page" ref={rootRef}>
       <div className="tv-page-scroll" data-scroll="40">
+        <div className="tv-scroll-inner">
         <h1 className="tv-page-title">Minha lista</h1>
         {list.length === 0
           ? <p className="tv-empty">Sua lista está vazia. Abra um título e escolha “Minha lista” para guardar aqui.</p>
           : <Grid metas={list.map(listEntryToMeta)} onOpen={onOpen} />}
+        </div>
       </div>
     </div>
   )

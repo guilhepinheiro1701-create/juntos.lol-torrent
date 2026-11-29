@@ -20,6 +20,7 @@ export function SettingsScreen({ active }: { active: boolean }) {
   return (
     <div className="tv-page" ref={rootRef}>
       <div className="tv-page-scroll" data-scroll="40">
+        <div className="tv-scroll-inner">
         <h1 className="tv-page-title">Configurações</h1>
         <section className="tv-setting">
           <h2>Qualidade preferida</h2>
@@ -53,6 +54,7 @@ export function SettingsScreen({ active }: { active: boolean }) {
             <button type="button" data-focus className="tv-chip" onClick={() => location.reload()}>Recarregar o app</button>
           </div>
         </section>
+        </div>
       </div>
     </div>
   )

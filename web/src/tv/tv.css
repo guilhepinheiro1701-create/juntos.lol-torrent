@@ -53,7 +53,7 @@ h1, h2, p { margin: 0; }
 .tv-icon { display: block; flex: none; }
 
 /* ---------- imagens ---------- */
-.tv-img { opacity: 0; transition: opacity 400ms ease; }
+.tv-img { opacity: 0; transition: opacity 250ms ease; }
 .tv-img.is-in { opacity: 1; }
 .tv-img-missing { background: linear-gradient(135deg, #1b1f2b, #0f1118); }
 
@@ -75,24 +75,30 @@ h1, h2, p { margin: 0; }
 /* ---------- barra lateral ---------- */
 .tv-nav {
   position: absolute; top: 0; left: 0; bottom: 0;
-  width: 120px;
-  z-index: 20;
-  padding: 56px 0 0 30px;
-  background: linear-gradient(90deg, rgba(7, 8, 12, 0.92) 0%, rgba(7, 8, 12, 0.6) 70%, rgba(7, 8, 12, 0) 100%);
-  transition: width 220ms ease, background 220ms ease;
-}
-.tv-nav:focus-within {
   width: 440px;
-  background: linear-gradient(90deg, rgba(7, 8, 12, 0.98) 0%, rgba(7, 8, 12, 0.94) 55%, rgba(7, 8, 12, 0) 100%);
+  z-index: 20;
+  pointer-events: none;
+  padding: 56px 0 0 30px;
 }
+/* O fundo do menu aberto e uma camada propria que so muda de opacidade: nada
+   de animar largura (que refaz o layout da tela inteira a cada quadro). */
+.tv-nav::before {
+  content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 120px;
+  background: linear-gradient(90deg, rgba(7, 8, 12, 0.92) 0%, rgba(7, 8, 12, 0.6) 70%, rgba(7, 8, 12, 0) 100%);
+}
+.tv-nav::after {
+  content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 640px; opacity: 0;
+  background: linear-gradient(90deg, rgba(7, 8, 12, 0.98) 0%, rgba(7, 8, 12, 0.94) 55%, rgba(7, 8, 12, 0) 100%);
+  transition: opacity 180ms ease;
+}
+.tv-nav:focus-within::after { opacity: 1; }
+.tv-nav > * { position: relative; z-index: 1; pointer-events: auto; }
 .tv-nav-brand {
   font-size: 30px; font-weight: 800; letter-spacing: -0.5px;
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
   -webkit-background-clip: text; background-clip: text; color: transparent;
-  height: 40px; width: 60px; overflow: hidden; white-space: nowrap;
-  transition: width 220ms ease;
+  height: 40px; width: 300px; overflow: hidden; white-space: nowrap;
 }
-.tv-nav:focus-within .tv-nav-brand { width: 300px; }
 .tv-nav-mark { display: inline-block; width: 60px; text-align: center; }
 .tv-nav-word { display: none; }
 .tv-nav:focus-within .tv-nav-mark { display: none; }
@@ -101,17 +107,16 @@ h1, h2, p { margin: 0; }
 .tv-nav-item {
   position: relative;
   display: flex; align-items: center;
-  height: 72px; width: 60px;
+  height: 72px; width: 350px;
   margin-bottom: 14px;
   padding: 0 12px;
   border-radius: 14px;
   color: var(--dim);
   white-space: nowrap; overflow: hidden;
-  transition: width 220ms ease, background 150ms ease, color 150ms ease, transform 150ms ease;
+  transition: background 120ms ease, color 120ms ease;
 }
 .tv-nav-item.is-on { color: var(--text); }
-.tv-nav:focus-within .tv-nav-item { width: 350px; }
-.tv-nav-item:focus { background: #fff; color: #000; transform: scale(1.04); }
+.tv-nav-item:focus { background: #fff; color: #000; }
 .tv-nav-label { margin-left: 26px; font-size: 30px; font-weight: 600; opacity: 0; transition: opacity 180ms ease; }
 .tv-nav:focus-within .tv-nav-label { opacity: 1; }
 .tv-nav-item.is-on::after {
@@ -173,19 +178,18 @@ h1, h2, p { margin: 0; }
 .tv-row-clip { margin-left: -24px; padding: 22px 0 26px 24px; overflow: hidden; }
 .tv-row-track {
   display: flex; white-space: nowrap;
-  transition: transform 300ms cubic-bezier(0.2, 0.7, 0.2, 1);
-  will-change: transform;
+  transition: transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .tv-row-track > * { margin-right: 26px; }
 
 .tv-card {
   position: relative; flex: none; display: block;
   border-radius: 12px;
-  transition: transform 170ms ease, box-shadow 170ms ease;
+  transition: transform 160ms ease-out;
 }
 .tv-card:focus {
   transform: scale(1.08);
-  box-shadow: 0 0 0 5px var(--ring), 0 18px 44px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 0 0 5px var(--ring);
   z-index: 2;
 }
 
@@ -193,7 +197,7 @@ h1, h2, p { margin: 0; }
 .tv-poster-img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
 .tv-poster-name { position: absolute; left: 16px; right: 16px; bottom: 18px; font-size: 24px; font-weight: 700; white-space: normal; }
 
-.tv-skeleton { flex: none; border-radius: 12px; background: #151823; animation: tv-pulse 1.4s ease infinite; }
+.tv-skeleton { flex: none; border-radius: 12px; background: #151823; }
 .tv-top10.tv-skeleton { width: 340px; height: 333px; }
 
 .tv-top10 { width: 340px; height: 333px; display: flex; align-items: flex-end; }
@@ -207,7 +211,7 @@ h1, h2, p { margin: 0; }
 }
 .tv-top10:focus .tv-top10-rank { -webkit-text-stroke-color: #fff; }
 .tv-top10-poster { position: relative; display: block; width: 222px; height: 333px; border-radius: 12px; overflow: hidden; background: #151823; }
-.tv-top10:focus .tv-top10-poster { box-shadow: 0 0 0 5px var(--ring), 0 18px 44px rgba(0, 0, 0, 0.7); }
+.tv-top10:focus .tv-top10-poster { box-shadow: 0 0 0 5px var(--ring); }
 
 .tv-wide { width: 420px; height: 236px; overflow: hidden; background: #151823; }
 .tv-wide-img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -239,7 +243,7 @@ h1, h2, p { margin: 0; }
 .tv-btn > span { margin-left: 14px; display: flex; align-items: baseline; }
 .tv-btn > span small { margin-left: 14px; font-size: 22px; font-weight: 600; opacity: 0.7; }
 .tv-btn.is-primary { background: rgba(255, 255, 255, 0.88); color: #000; }
-.tv-btn:focus { background: #fff; color: #000; transform: scale(1.06); box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5); }
+.tv-btn:focus { background: #fff; color: #000; transform: scale(1.06); }
 .tv-btn-round { width: 78px; padding: 0; justify-content: center; border-radius: 50%; position: relative; }
 .tv-btn-round.is-on { color: #7fffb0; }
 .tv-btn-round:focus.is-on { color: #007a35; }
@@ -281,7 +285,7 @@ h1, h2, p { margin: 0; }
 .tv-episode { width: 420px; white-space: normal; border-radius: 12px; }
 .tv-episode:focus { box-shadow: none; transform: scale(1.05); }
 .tv-episode-thumb { position: relative; display: block; width: 420px; height: 236px; border-radius: 12px; overflow: hidden; background: #151823; }
-.tv-episode:focus .tv-episode-thumb { box-shadow: 0 0 0 5px var(--ring), 0 18px 44px rgba(0, 0, 0, 0.7); }
+.tv-episode:focus .tv-episode-thumb { box-shadow: 0 0 0 5px var(--ring); }
 .tv-episode:focus .tv-wide-play { opacity: 1; }
 .tv-episode-name { display: block; margin-top: 16px; font-size: 26px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tv-episode-text {
@@ -384,22 +388,67 @@ h1, h2, p { margin: 0; }
 }
 .tvp-overlay {
   position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 4;
-  opacity: 0; transition: opacity 300ms ease;
-  background: linear-gradient(0deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0) 32%), linear-gradient(180deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0) 22%);
+  opacity: 0; visibility: hidden;
+  transition: opacity 250ms ease, visibility 0s linear 250ms;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0) 38%), linear-gradient(180deg, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0) 22%);
 }
-.tvp-overlay.is-shown { opacity: 1; }
-.tvp-top { position: absolute; top: 60px; left: 100px; right: 100px; }
+/* visibility, e nao so opacidade: escondida, a camada sai da composicao e o
+   decodificador 4K fica com a GPU so para ele. */
+.tvp-overlay.is-shown { opacity: 1; visibility: visible; transition-delay: 0s; }
+.tvp-top { position: absolute; top: 56px; left: 100px; right: 100px; }
 .tvp-title { font-size: 44px; font-weight: 800; }
 .tvp-subtitle { font-size: 28px; color: var(--muted); margin-top: 6px; }
+.tvp-badges { display: flex; margin-top: 16px; }
+.tvp-badges span { margin-right: 12px; padding: 4px 14px; border-radius: 8px; border: 2px solid rgba(255, 255, 255, 0.5); font-size: 22px; font-weight: 700; color: #e8eaf0; }
 .tvp-center { position: absolute; top: 50%; left: 50%; width: 160px; height: 160px; margin: -80px 0 0 -80px; border-radius: 50%; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; }
-.tvp-bigicon { font-size: 64px; letter-spacing: -8px; }
-.tvp-bottom { position: absolute; left: 100px; right: 100px; bottom: 60px; }
-.tvp-bar { position: relative; height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.22); }
-.tvp-bar-produced { position: absolute; top: 0; bottom: 0; border-radius: 5px; background: rgba(255, 255, 255, 0.35); }
-.tvp-bar-fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 5px; background: var(--accent); }
-.tvp-bar-knob { position: absolute; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px rgba(0, 0, 0, 0.6); }
-.tvp-times { display: flex; justify-content: space-between; margin-top: 20px; font-size: 28px; font-weight: 600; }
-.tvp-keys { color: var(--muted); font-weight: 500; font-size: 24px; }
+.tvp-bottom { position: absolute; left: 100px; right: 100px; bottom: 54px; }
+.tvp-bar-row { display: flex; align-items: center; }
+.tvp-bar {
+  position: relative; flex: 1; height: 8px; border-radius: 4px; outline: none;
+  background: rgba(255, 255, 255, 0.2);
+  transition: height 150ms ease;
+}
+.tvp-bar-row.is-active .tvp-bar { height: 12px; }
+.tvp-bar > div { position: absolute; top: 0; bottom: 0; border-radius: inherit; }
+.tvp-bar-produced { background: rgba(255, 255, 255, 0.18); }
+.tvp-bar-buffered { background: rgba(255, 255, 255, 0.45); }
+.tvp-bar-fill { left: 0; background: #e5e7ee; }
+.tvp-bar-row.is-active .tvp-bar-fill { background: var(--accent); }
+.tvp-bar-ghost { background: rgba(79, 140, 255, 0.45); }
+.tvp-bar .tvp-bar-knob {
+  top: 50%; bottom: auto; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
+  background: #fff; transform: scale(0.7); transition: transform 150ms ease;
+}
+.tvp-bar-row.is-active .tvp-bar-knob { transform: none; }
+.tvp-bar-knob.is-scrubbing { transform: scale(1.25) !important; }
+.tvp-bubble {
+  position: absolute; bottom: 40px; left: 50%; width: 220px; margin-left: -110px;
+  padding: 10px 0; border-radius: 12px; background: rgba(12, 14, 20, 0.95);
+  text-align: center; font-size: 34px; font-weight: 800; color: #fff;
+  transform: scale(0.8);
+}
+.tvp-bubble small { display: block; font-size: 20px; font-weight: 600; color: var(--muted); }
+.tvp-remaining { width: 170px; text-align: right; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tvp-controls { display: flex; margin-top: 30px; }
+.tvp-ctl {
+  display: inline-flex; align-items: center; height: 66px; padding: 0 26px 0 20px; margin-right: 14px;
+  border-radius: 33px; font-size: 25px; font-weight: 700; color: #dfe2ea; background: rgba(255, 255, 255, 0.1);
+  transition: background 120ms ease, color 120ms ease, transform 120ms ease;
+}
+.tvp-ctl span { margin-left: 10px; }
+.tvp-ctl:focus { background: #fff; color: #000; transform: scale(1.06); }
+.tvp-keys { margin-top: 18px; color: rgba(255, 255, 255, 0.55); font-size: 22px; }
+.tvp-next {
+  position: absolute; right: 100px; bottom: 270px; z-index: 6; width: 520px;
+  padding: 26px 30px; border-radius: 18px; background: rgba(14, 16, 24, 0.95);
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  animation: tv-rise 250ms ease both;
+}
+.tvp-next-label { display: block; font-size: 22px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+.tvp-next strong { display: block; margin-top: 8px; font-size: 32px; }
+.tvp-next-bar { display: block; height: 6px; margin-top: 18px; border-radius: 3px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
+.tvp-next-bar span { display: block; height: 100%; background: #fff; transition: width 500ms linear; }
+.tvp-next-hint { display: block; margin-top: 12px; font-size: 21px; color: var(--muted); }
 .tvp-menu {
   position: absolute; top: 0; right: 0; bottom: 0; width: 900px; z-index: 8;
   display: flex; padding: 100px 60px;
@@ -417,3 +466,6 @@ h1, h2, p { margin: 0; }
 .tvp-option.is-on::before { content: '✓ '; }
 .tvp-option:focus { background: #fff; color: #000; transform: scale(1.04); }
 .tvp-gate .tvp-hint { margin-top: 28px; }
+
+/* A pagina rola por transform no filho (a GPU anima), nunca por scrollTop. */
+.tv-scroll-inner { position: relative; transition: transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1); }

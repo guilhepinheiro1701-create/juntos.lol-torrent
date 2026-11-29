@@ -6,6 +6,7 @@ import { episodeLabel, formatClock, isFinished, recentFor, subscribeRecents } fr
 import { meta as loadMeta } from './data'
 import { focusElement, focusFirst } from './focus'
 import { Icon, Img, Row, Spinner } from './ui'
+import { sized } from './media'
 
 export interface DetailsProps {
   item: CatalogMeta
@@ -89,7 +90,7 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
     }, 50)
   }
 
-  const art = detail?.background || item.background || item.poster
+  const art = sized(detail?.background || item.background, 'w1280') || sized(item.poster, 'w780')
   const year = (detail?.releaseInfo || item.releaseInfo || '').slice(0, 4)
   const facts = [year, detail?.runtime, detail?.imdbRating ? `★ ${detail.imdbRating}` : '', seasons.filter((n) => n > 0).length > 0 ? `${seasons.filter((n) => n > 0).length} temporada${seasons.filter((n) => n > 0).length > 1 ? 's' : ''}` : ''].filter(Boolean)
   const playVideo = detail?.type === 'series' ? (nextVideo ?? firstVideo) : undefined
@@ -97,11 +98,12 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
 
   return (
     <div className="tv-details" ref={rootRef}>
-      <Img key={art} src={art} className="tv-details-art" />
+      <Img key={art} src={art} className="tv-details-art" eager />
       <div className="tv-details-shade" />
       <div className="tv-details-scroll" data-scroll="260">
+        <div className="tv-scroll-inner">
         <div className="tv-details-top" data-scroll-top>
-          {detail?.logo ? <Img src={detail.logo} className="tv-details-logo" alt={item.name} /> : <h1 className="tv-details-title">{item.name}</h1>}
+          {detail?.logo ? <Img src={detail.logo} className="tv-details-logo" alt={item.name} eager /> : <h1 className="tv-details-title">{item.name}</h1>}
           <div className="tv-facts">
             {rating ? <span className={`tv-age tv-age-${ratingTone(rating)}`}>{rating.rating}</span> : null}
             {facts.map((fact, i) => <span key={i}>{fact}</span>)}
@@ -111,7 +113,7 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
           {failed ? <p className="tv-details-text">Não foi possível carregar os detalhes. Aperte Voltar e tente de novo.</p> : null}
           {detail ? (
             <>
-              <div className="tv-actions">
+              <div className="tv-actions" data-row>
                 {resumable ? (
                   <button type="button" className="tv-btn is-primary" data-focus data-autofocus
                     onClick={() => onPlay(detail, resumeVideo, resumable.positionMs)}>
@@ -161,7 +163,7 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
                     <button key={video.id} type="button" data-focus className="tv-card tv-episode"
                       onClick={() => onPlay(detail, video, watching && !isFinished(recent) ? recent.positionMs : 0)}>
                       <span className="tv-episode-thumb">
-                        <Img src={video.thumbnail || detail.background} className="tv-wide-img" />
+                        <Img src={sized(video.thumbnail, 'w500') || sized(detail.background, 'w780')} className="tv-wide-img" />
                         <span className="tv-wide-play"><Icon name="play" size={36} /></span>
                         {pct > 0 ? <span className="tv-wide-bar"><span style={{ width: `${pct}%` }} /></span> : null}
                       </span>
@@ -175,6 +177,7 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
           </>
         ) : null}
         <div className="tv-rows-end" />
+        </div>
       </div>
     </div>
   )

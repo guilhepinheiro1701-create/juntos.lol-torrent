@@ -5,6 +5,7 @@ import { episodeLabel, isFinished, readRecents, subscribeRecents, type RecentEnt
 import { catalog, meta as loadMeta, type RowDef } from './data'
 import { focusFirst } from './focus'
 import { Icon, Img, PosterCard, Row, Top10Card } from './ui'
+import { hero, sized } from './media'
 
 export interface BrowseProps {
   rows: RowDef[]
@@ -23,13 +24,18 @@ function useRecents(): RecentEntry[] {
 }
 
 /** O destaque do topo: acompanha o cartao focado, com os detalhes buscados depois de uma pausa. */
-function Hero({ focused }: { focused: CatalogMeta | null }) {
+function Hero() {
   const [detail, setDetail] = useState<MetaDetail | null>(null)
-  const [shown, setShown] = useState<CatalogMeta | null>(focused)
+  const [shown, setShown] = useState<CatalogMeta | null>(hero.get)
+  // Espera a pessoa parar num cartao: passar rapido nao troca a imagem grande.
   useEffect(() => {
-    const timer = window.setTimeout(() => setShown(focused), 180)
-    return () => window.clearTimeout(timer)
-  }, [focused])
+    let timer = 0
+    const off = hero.subscribe(() => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setShown(hero.get()), 260)
+    })
+    return () => { off(); window.clearTimeout(timer) }
+  }, [])
   useEffect(() => {
     setDetail(null)
     if (!shown) return
@@ -40,7 +46,7 @@ function Hero({ focused }: { focused: CatalogMeta | null }) {
     return () => { live = false; window.clearTimeout(timer) }
   }, [shown])
   if (!shown) return <div className="tv-hero" />
-  const art = detail?.background || shown.background || shown.poster
+  const art = sized(detail?.background || shown.background, 'w1280') || sized(shown.poster, 'w780')
   const year = (detail?.releaseInfo || shown.releaseInfo || '').slice(0, 4)
   const facts = [
     shown.type === 'series' ? 'Série' : 'Filme',
@@ -52,7 +58,7 @@ function Hero({ focused }: { focused: CatalogMeta | null }) {
   const text = detail?.description || shown.description || ''
   return (
     <div className="tv-hero">
-      <Img key={art} src={art} className="tv-hero-art" />
+      <Img key={art} src={art} className="tv-hero-art" eager />
       <div className="tv-hero-shade" />
       <div className="tv-hero-info" key={shown.id}>
         {detail?.logo ? <Img src={detail.logo} className="tv-hero-logo" alt={shown.name} /> : <h1 className="tv-hero-title">{shown.name}</h1>}
@@ -68,7 +74,7 @@ function ContinueCard({ entry, onSelect, onFocusMeta }: { entry: RecentEntry; on
   const label = episodeLabel(entry)
   return (
     <button type="button" className="tv-card tv-wide" data-focus onClick={onSelect} onFocus={onFocusMeta}>
-      <Img src={entry.background || entry.poster} className="tv-wide-img" />
+      <Img src={sized(entry.background, 'w780') || sized(entry.poster, 'w342')} className="tv-wide-img" />
       <span className="tv-wide-shade" />
       <span className="tv-wide-play"><Icon name="play" size={40} /></span>
       <span className="tv-wide-name">{entry.name}{label ? <small>{label}</small> : null}</span>
@@ -79,7 +85,6 @@ function ContinueCard({ entry, onSelect, onFocusMeta }: { entry: RecentEntry; on
 
 export function Browse({ rows, personal, active, onOpen }: BrowseProps) {
   const [states, setStates] = useState<Record<string, RowState>>({})
-  const [focused, setFocused] = useState<CatalogMeta | null>(null)
   const list = useMyList()
   const recents = useRecents()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -100,8 +105,8 @@ export function Browse({ rows, personal, active, onOpen }: BrowseProps) {
 
   const firstReady = rows.map((row) => states[row.key]).find((state) => state?.status === 'ready')
   useEffect(() => {
-    if (!focused && firstReady?.status === 'ready') setFocused(firstReady.metas[0] ?? null)
-  }, [firstReady, focused])
+    if (!hero.get() && firstReady?.status === 'ready' && firstReady.metas[0]) hero.set(firstReady.metas[0])
+  }, [firstReady])
 
   // Primeiro foco quando a primeira fileira chega.
   useEffect(() => {
@@ -116,13 +121,14 @@ export function Browse({ rows, personal, active, onOpen }: BrowseProps) {
 
   return (
     <div className="tv-browse" ref={rootRef}>
-      <Hero focused={focused} />
+      <Hero />
       <div className="tv-rows" data-scroll="0">
+        <div className="tv-scroll-inner">
         {continuing.length > 0 ? (
           <Row title="Continuar assistindo" first={index++ === 0}>
             {continuing.map((entry) => {
               const asMeta: CatalogMeta = { id: entry.catalogId, type: entry.type, name: entry.name, poster: entry.poster, background: entry.background, releaseInfo: '' }
-              return <ContinueCard key={entry.key} entry={entry} onSelect={() => onOpen(asMeta, true)} onFocusMeta={() => setFocused(asMeta)} />
+              return <ContinueCard key={entry.key} entry={entry} onSelect={() => onOpen(asMeta, true)} onFocusMeta={() => hero.set(asMeta)} />
             })}
           </Row>
         ) : null}
@@ -130,7 +136,7 @@ export function Browse({ rows, personal, active, onOpen }: BrowseProps) {
           <Row title="Minha lista" first={index++ === 0}>
             {list.slice(0, 30).map((entry) => {
               const asMeta = listEntryToMeta(entry)
-              return <PosterCard key={`${entry.type}:${entry.id}`} meta={asMeta} onSelect={onOpen} onFocusMeta={setFocused} />
+              return <PosterCard key={`${entry.type}:${entry.id}`} meta={asMeta} onSelect={onOpen} />
             })}
           </Row>
         ) : null}
@@ -148,12 +154,13 @@ export function Browse({ rows, personal, active, onOpen }: BrowseProps) {
           return (
             <Row key={row.key} title={row.title} first={index++ === 0}>
               {state.metas.map((meta, i) => (row.top10
-                ? <Top10Card key={meta.id} meta={meta} rank={i + 1} onSelect={onOpen} onFocusMeta={setFocused} />
-                : <PosterCard key={meta.id} meta={meta} onSelect={onOpen} onFocusMeta={setFocused} />))}
+                ? <Top10Card key={meta.id} meta={meta} rank={i + 1} onSelect={onOpen} />
+                : <PosterCard key={meta.id} meta={meta} onSelect={onOpen} />))}
             </Row>
           )
         })}
         <div className="tv-rows-end" />
+        </div>
       </div>
     </div>
   )

@@ -69,4 +69,19 @@ if (typeof Element !== 'undefined' && !('replaceChildren' in Element.prototype))
     this.append(...nodes)
   })
 }
+// `keepalive` no fetch: o navegador da TV (Tizen) descarta esses pedidos em
+// silencio. Eram exatamente os que liberam fontes perdedoras e avisam que o
+// video foi fechado - sem eles o PC seguia baixando e preparando o titulo
+// anterior, e o seguinte nao abria. A pagina da TV nunca fecha no meio de um
+// pedido que importe, entao sem keepalive e o certo aqui.
+if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+  const original = window.fetch.bind(window)
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    if (init && init.keepalive) {
+      const { keepalive: _drop, ...rest } = init
+      return original(input, rest)
+    }
+    return original(input, init)
+  }) as typeof window.fetch
+}
 export {}

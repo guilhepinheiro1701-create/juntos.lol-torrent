@@ -6,6 +6,7 @@ import { REGION_BEHIND_MS, regionFor, regionHolds, reloadVersion } from '../play
 import type { RoomInfo, TrackInfo } from '../types'
 import { lastUploadFailureDetail, subscribeUploadDone } from '../upload'
 import { KEY, focusFirst, isKey, move } from './focus'
+import { Icon } from './ui'
 import { readTvSettings } from './settings'
 import { cueAt, parseVtt, type TvCue } from './vtt'
 
@@ -14,13 +15,18 @@ interface TvPlayerProps {
   title: string
   subtitle?: string
   backdrop?: string
+  /** Badges da fonte em uso (ex.: "4K", "Dublado"). */
+  badges?: string[]
+  /** O episodio seguinte, quando ha. */
+  next?: { label: string; play: () => void }
   onExit: () => void
 }
 
 const POLL_MS = 2_000
 const REPORT_MS = 5_000
-const OVERLAY_MS = 4_500
-const SEEK_STEP_MS = 10_000
+const OVERLAY_MS = 5_000
+const SCRUB_COMMIT_MS = 850
+const NEXT_COUNTDOWN_S = 10
 
 const isPortuguese = (language: string, title = '') => /^(pt|por|pob)/i.test(language) || /portugu|brasil|brazil/i.test(title)
 
@@ -34,7 +40,7 @@ function languageLabel(language: string, title: string, index: number): string {
   return names[language.toLowerCase()] ?? (language && language !== 'und' ? language.toUpperCase() : `Faixa ${index + 1}`)
 }
 
-export function TvPlayer({ roomId, title, subtitle, backdrop, onExit }: TvPlayerProps) {
+export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next, onExit }: TvPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const [room, setRoom] = useState<RoomInfo | null>(null)
@@ -152,7 +158,18 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, onExit }: TvPlayer
         void video.play().catch(() => {})
         return
       }
-      const hls = new HlsClass({ startPosition, maxBufferLength: 30, maxBufferSize: 60 * 1000 * 1000, backBufferLength: 30 })
+      // Buffer pensado para 4K na TV: bastante a frente (os trechos chegam do
+      // torrent em rajadas), pouco para tras (a memoria do MSE da TV e curta).
+      const hls = new HlsClass({
+        startPosition,
+        maxBufferLength: 45,
+        maxMaxBufferLength: 90,
+        maxBufferSize: 180 * 1000 * 1000,
+        backBufferLength: 8,
+        enableWorker: true,
+        startFragPrefetch: true,
+        nudgeMaxRetry: 10,
+      })
       hlsRef.current = hls
       hls.on(HlsClass.Events.MANIFEST_PARSED, () => {
         const tracks = hls.audioTracks
@@ -163,7 +180,10 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, onExit }: TvPlayer
           if (pt >= 0 && pt !== hls.audioTrack) hls.audioTrack = pt
         }
         setAudioIndex(hls.audioTrack < 0 ? 0 : hls.audioTrack)
-        void video.play().catch(() => setPaused(true))
+        bigRef.current = hls.levels.some((level) => (level.height ?? 0) >= 1600)
+        // Comeca so com folga no buffer: em 4K, tocar no primeiro trecho e
+        // travar dois segundos depois.
+        armGate(bigRef.current ? 8 : 3)
       })
       hls.on(HlsClass.Events.AUDIO_TRACK_SWITCHED, () => setAudioIndex(hls.audioTrack))
       hls.on(HlsClass.Events.ERROR, (_event, data) => {
@@ -241,29 +261,79 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, onExit }: TvPlayer
     }
   }, [roomId])
 
+  // Re-buffer com meta: quando o video engasga, pausa e so volta com alguns
+  // segundos guardados. Tocar-parar-tocar a cada trecho e o que faz o 4K
+  // parecer travado mesmo com a rede dando conta na media.
+  const bigRef = useRef(false)
+  const gateRef = useRef<{ goal: number; since: number } | null>(null)
+  const userPausedRef = useRef(false)
+  const armGate = useCallback((goal: number) => {
+    gateRef.current = { goal, since: performance.now() }
+    setWaiting(true)
+    const video = videoRef.current
+    if (video && !video.paused) video.pause()
+  }, [])
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const gate = gateRef.current
+      const video = videoRef.current
+      if (!gate || !video || userPausedRef.current) return
+      const ahead = bufferedAhead(video)
+      const nearEnd = Number.isFinite(video.duration) && video.duration - video.currentTime < gate.goal + 1
+      if (ahead >= gate.goal || nearEnd || performance.now() - gate.since > 25_000) {
+        gateRef.current = null
+        setWaiting(false)
+        // Se o navegador recusar tocar sozinho, mostra como pausado (OK toca).
+        void video.play().catch(() => { userPausedRef.current = true; setPaused(true) })
+      }
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [])
+
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
-    const onWait = () => setWaiting(true)
-    const onPlay = () => { setWaiting(false); setPaused(false) }
-    const onPause = () => setPaused(true)
+    const onWait = () => {
+      if (gateRef.current || userPausedRef.current || !builtRef.current) { setWaiting(true); return }
+      armGate(bigRef.current ? 12 : 5)
+    }
+    const onPlay = () => { setWaiting(false); userPausedRef.current = false; setPaused(false) }
+    const onPause = () => { if (userPausedRef.current) setPaused(true) }
+    const onEnded = () => { if (nextRef.current) nextRef.current.play() }
     video.addEventListener('waiting', onWait)
     video.addEventListener('playing', onPlay)
     video.addEventListener('pause', onPause)
-    const onCan = () => setWaiting(false)
-    video.addEventListener('canplay', onCan)
+    video.addEventListener('ended', onEnded)
     return () => {
-      video.removeEventListener('canplay', onCan)
       video.removeEventListener('waiting', onWait)
       video.removeEventListener('playing', onPlay)
       video.removeEventListener('pause', onPause)
+      video.removeEventListener('ended', onEnded)
     }
-  }, [])
+  }, [armGate])
+
+  const nextRef = useRef(next)
+  nextRef.current = next
+
+  // --- Controles (estilo Netflix) -------------------------------------------
+  // Duas zonas: a barra (setas = arrastar o tempo) e os botoes abaixo dela.
+  const [zone, setZone] = useState<'bar' | 'buttons'>('bar')
+  const [scrub, setScrub] = useState<number | null>(null)
+  const scrubRef = useRef<number | null>(null)
+  scrubRef.current = scrub
+  const scrubTimer = useRef(0)
+  const scrubPresses = useRef({ count: 0, at: 0 })
+  const barRef = useRef<HTMLDivElement>(null)
+  const buttonsRef = useRef<HTMLDivElement>(null)
 
   const poke = useCallback(() => {
     setOverlay(true)
     window.clearTimeout(overlayTimer.current)
-    overlayTimer.current = window.setTimeout(() => setOverlay(false), OVERLAY_MS)
+    overlayTimer.current = window.setTimeout(() => {
+      if (scrubRef.current !== null) return
+      setOverlay(false)
+      setZone('bar')
+    }, OVERLAY_MS)
   }, [])
   useEffect(() => { poke() }, [poke])
 
@@ -283,11 +353,39 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, onExit }: TvPlayer
     void reportPosition(roomId, target)
   }, [regions, region, roomId])
 
+  const commitScrub = useCallback(() => {
+    window.clearTimeout(scrubTimer.current)
+    const target = scrubRef.current
+    setScrub(null)
+    scrubPresses.current = { count: 0, at: 0 }
+    if (target !== null) seekTo(target)
+  }, [seekTo])
+
+  /** Cada toque anda mais quando a seta fica apertada: 10s, 30s, 1min, 2min. */
+  const nudge = useCallback((sign: 1 | -1) => {
+    const now = performance.now()
+    const presses = scrubPresses.current
+    presses.count = now - presses.at < 650 ? presses.count + 1 : 0
+    presses.at = now
+    const step = presses.count < 4 ? 10_000 : presses.count < 10 ? 30_000 : presses.count < 18 ? 60_000 : 120_000
+    const from = scrubRef.current ?? absRef.current()
+    const end = durationRef.current > 0 ? durationRef.current - 2_000 : Infinity
+    setScrub(Math.max(0, Math.min(end, from + sign * step)))
+    window.clearTimeout(scrubTimer.current)
+    scrubTimer.current = window.setTimeout(commitScrub, SCRUB_COMMIT_MS)
+  }, [commitScrub])
+
   const togglePlay = useCallback(() => {
     const video = videoRef.current
     if (!video) return
-    if (video.paused) void video.play().catch(() => {})
-    else video.pause()
+    if (video.paused) {
+      userPausedRef.current = false
+      setPaused(false)
+      if (!gateRef.current) void video.play().catch(() => {})
+    } else {
+      userPausedRef.current = true
+      video.pause()
+    }
   }, [])
 
   const pickAudio = (index: number) => {
@@ -299,7 +397,18 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, onExit }: TvPlayer
   exitRef.current = onExit
   useEffect(() => {
     if (menu) focusFirst(document.querySelector('.tvp-menu') ?? document)
-  }, [menu])
+    else if (zone === 'buttons' && buttonsRef.current) focusFirst(buttonsRef.current)
+    else barRef.current?.focus({ preventScroll: true })
+  }, [menu, zone])
+
+  // Proximo episodio: contagem nos ultimos segundos, como nas plataformas.
+  const [nextDismissed, setNextDismissed] = useState(false)
+  const remainingS = durationMs > 0 ? Math.max(0, Math.round((durationMs - nowMs) / 1000)) : Infinity
+  const offerNext = Boolean(next) && !nextDismissed && ready && remainingS <= 25 + NEXT_COUNTDOWN_S && nowMs > 60_000
+  const countdown = offerNext ? Math.max(0, Math.min(NEXT_COUNTDOWN_S, remainingS - 25 + NEXT_COUNTDOWN_S)) : NEXT_COUNTDOWN_S
+  useEffect(() => {
+    if (offerNext && countdown <= 0 && !userPausedRef.current) nextRef.current?.play()
+  }, [offerNext, countdown])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -307,35 +416,55 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, onExit }: TvPlayer
       if (isKey(event, KEY.back)) {
         event.preventDefault()
         if (menu) { setMenu(false); return }
+        if (scrubRef.current !== null) { window.clearTimeout(scrubTimer.current); setScrub(null); return }
+        if (offerNext) { setNextDismissed(true); return }
         exitRef.current()
         return
       }
       if (menu) {
-        if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight') {
+        if (k.startsWith('Arrow')) {
           event.preventDefault()
           move(k.slice(5).toLowerCase() as 'up')
         }
         return
       }
       poke()
-      if (k === 'Enter' || isKey(event, KEY.playPause)) { event.preventDefault(); togglePlay(); return }
-      if (isKey(event, KEY.play)) { void videoRef.current?.play().catch(() => {}); return }
-      if (isKey(event, KEY.pause)) { videoRef.current?.pause(); return }
+      if (isKey(event, KEY.playPause)) { event.preventDefault(); togglePlay(); return }
+      if (isKey(event, KEY.play)) { if (videoRef.current?.paused) togglePlay(); return }
+      if (isKey(event, KEY.pause)) { if (!videoRef.current?.paused) togglePlay(); return }
       if (isKey(event, KEY.stop)) { exitRef.current(); return }
-      if (k === 'ArrowRight' || isKey(event, KEY.forward)) { event.preventDefault(); seekTo(absRef.current() + (isKey(event, KEY.forward) ? 30_000 : SEEK_STEP_MS)); return }
-      if (k === 'ArrowLeft' || isKey(event, KEY.rewind)) { event.preventDefault(); seekTo(absRef.current() - (isKey(event, KEY.rewind) ? 30_000 : SEEK_STEP_MS)); return }
-      if (k === 'ArrowUp' || k === 'ArrowDown') { event.preventDefault(); if (overlay) setMenu(true) }
+      if (isKey(event, KEY.forward)) { nudge(1); nudge(1); return }
+      if (isKey(event, KEY.rewind)) { nudge(-1); nudge(-1); return }
+      if (offerNext && k === 'Enter' && zone === 'bar' && scrubRef.current === null) { event.preventDefault(); nextRef.current?.play(); return }
+      if (zone === 'buttons') {
+        if (k === 'ArrowUp') { event.preventDefault(); setZone('bar'); return }
+        if (k === 'ArrowLeft' || k === 'ArrowRight') { event.preventDefault(); move(k === 'ArrowLeft' ? 'left' : 'right'); return }
+        if (k === 'ArrowDown') { event.preventDefault(); return }
+        return // Enter: o botao focado responde sozinho
+      }
+      if (k === 'ArrowRight' || k === 'ArrowLeft') { event.preventDefault(); nudge(k === 'ArrowRight' ? 1 : -1); return }
+      if (k === 'Enter') {
+        event.preventDefault()
+        if (scrubRef.current !== null) commitScrub()
+        else togglePlay()
+        return
+      }
+      if (k === 'ArrowDown') { event.preventDefault(); if (overlay) setZone('buttons'); return }
+      if (k === 'ArrowUp') { event.preventDefault(); if (overlay) setMenu(true) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [menu, overlay, poke, seekTo, togglePlay])
+  }, [menu, overlay, zone, offerNext, poke, nudge, commitScrub, togglePlay])
 
   const preparing = !ready && !failed
-  const pct = durationMs > 0 ? Math.min(100, (nowMs / durationMs) * 100) : 0
-  const producedEnd = region ? region.startMs + region.producedMs : 0
-  const producedPct = durationMs > 0 && region ? Math.min(100, (producedEnd / durationMs) * 100) : 0
-  const regionStartPct = durationMs > 0 && region ? (region.startMs / durationMs) * 100 : 0
+  const pct = (ms: number) => (durationMs > 0 ? Math.max(0, Math.min(100, (ms / durationMs) * 100)) : 0)
+  const producedStart = region ? region.startMs : 0
+  const producedEnd = region ? region.startMs + region.producedMs : durationMs
+  const video = videoRef.current
+  const bufferedEnd = video && builtRef.current ? nowMs + bufferedAhead(video) * 1000 : nowMs
+  const shownAt = scrub ?? nowMs
   const caption = subIndex !== null ? cueAt(cues, nowMs / 1000) : ''
+  const visible = overlay || paused || menu || scrub !== null
 
   return (
     <div className="tvp" data-layer-top>
@@ -361,27 +490,49 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, onExit }: TvPlayer
           </div>
         </div>
       ) : null}
-      {ready && (waiting || pendingSeek !== null) && !failed ? <div className="tvp-buffer"><div className="tv-spinner" /></div> : null}
-      {caption ? <div className={`tvp-caption${overlay ? ' is-raised' : ''}`}>{caption.split('\n').map((line, i) => <span key={i}>{line}</span>)}</div> : null}
+      {ready && (waiting || pendingSeek !== null) && !failed && !userPausedRef.current ? <div className="tvp-buffer"><div className="tv-spinner" /></div> : null}
+      {caption ? <div className={`tvp-caption${visible ? ' is-raised' : ''}`}>{caption.split('\n').map((line, i) => <span key={i}>{line}</span>)}</div> : null}
       {ready && !failed ? (
-        <div className={`tvp-overlay${overlay || paused || menu ? ' is-shown' : ''}`}>
+        <div className={`tvp-overlay${visible ? ' is-shown' : ''}`}>
           <div className="tvp-top">
             <div className="tvp-title">{title}</div>
             {subtitle ? <div className="tvp-subtitle">{subtitle}</div> : null}
+            {badges.length ? <div className="tvp-badges">{badges.map((badge) => <span key={badge}>{badge}</span>)}</div> : null}
           </div>
-          {paused && !menu ? <div className="tvp-center"><span className="tvp-bigicon">❚❚</span></div> : null}
+          {paused && !menu && scrub === null ? <div className="tvp-center"><Icon name="pause" size={84} /></div> : null}
           <div className="tvp-bottom">
-            <div className="tvp-bar">
-              <div className="tvp-bar-produced" style={{ left: `${regionStartPct}%`, width: `${Math.max(0, producedPct - regionStartPct)}%` }} />
-              <div className="tvp-bar-fill" style={{ width: `${pct}%` }} />
-              <div className="tvp-bar-knob" style={{ left: `${pct}%` }} />
+            <div className={`tvp-bar-row${zone === 'bar' ? ' is-active' : ''}`}>
+              <div className="tvp-bar" ref={barRef} tabIndex={-1}>
+                <div className="tvp-bar-produced" style={{ left: `${pct(producedStart)}%`, width: `${Math.max(0, pct(producedEnd) - pct(producedStart))}%` }} />
+                <div className="tvp-bar-buffered" style={{ left: `${pct(nowMs)}%`, width: `${Math.max(0, pct(bufferedEnd) - pct(nowMs))}%` }} />
+                <div className="tvp-bar-fill" style={{ width: `${pct(nowMs)}%` }} />
+                {scrub !== null ? <div className="tvp-bar-ghost" style={{ left: `${Math.min(pct(scrub), pct(nowMs))}%`, width: `${Math.abs(pct(scrub) - pct(nowMs))}%` }} /> : null}
+                <div className={`tvp-bar-knob${scrub !== null ? ' is-scrubbing' : ''}`} style={{ left: `${pct(shownAt)}%` }}>
+                  {scrub !== null ? <span className="tvp-bubble">{formatClock(scrub)}<small>{scrub >= nowMs ? '+' : '−'}{formatClock(Math.abs(scrub - nowMs))}</small></span> : null}
+                </div>
+              </div>
+              <span className="tvp-remaining">{durationMs > 0 ? formatClock(Math.max(0, durationMs - shownAt)) : formatClock(shownAt)}</span>
             </div>
-            <div className="tvp-times">
-              <span>{formatClock(nowMs)}</span>
-              <span className="tvp-keys">◀ ▶ 10s · OK pausa · ▲ áudio e legenda</span>
-              <span>{durationMs > 0 ? `-${formatClock(Math.max(0, durationMs - nowMs))}` : ''}</span>
-            </div>
+            {!menu ? (
+              <div className="tvp-controls" data-row ref={buttonsRef}>
+                <button type="button" data-focus className="tvp-ctl" onClick={togglePlay}><Icon name={paused ? 'play' : 'pause'} size={34} /><span>{paused ? 'Continuar' : 'Pausar'}</span></button>
+                <button type="button" data-focus className="tvp-ctl" onClick={() => seekTo(absRef.current() - 10_000)}><Icon name="back10" size={34} /><span>10s</span></button>
+                <button type="button" data-focus className="tvp-ctl" onClick={() => seekTo(absRef.current() + 10_000)}><Icon name="fwd10" size={34} /><span>10s</span></button>
+                <button type="button" data-focus className="tvp-ctl" onClick={() => setMenu(true)}><Icon name="subs" size={34} /><span>Áudio e legendas</span></button>
+                {next ? <button type="button" data-focus className="tvp-ctl" onClick={next.play}><Icon name="next" size={34} /><span>Próximo episódio</span></button> : null}
+                <button type="button" data-focus className="tvp-ctl" onClick={() => seekTo(0)}><Icon name="restart" size={34} /><span>Do início</span></button>
+              </div>
+            ) : null}
+            {zone === 'bar' && !menu ? <div className="tvp-keys">◀ ▶ avançar e voltar (segure para ir mais rápido) · OK pausa · ▼ opções · ▲ áudio e legendas</div> : null}
           </div>
+        </div>
+      ) : null}
+      {offerNext && next ? (
+        <div className="tvp-next">
+          <span className="tvp-next-label">Próximo episódio</span>
+          <strong>{next.label}</strong>
+          <span className="tvp-next-bar"><span style={{ width: `${((NEXT_COUNTDOWN_S - countdown) / NEXT_COUNTDOWN_S) * 100}%` }} /></span>
+          <span className="tvp-next-hint">OK assiste agora · Voltar continua neste</span>
         </div>
       ) : null}
       {menu ? (
@@ -407,4 +558,14 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, onExit }: TvPlayer
       ) : null}
     </div>
   )
+}
+
+/** Segundos ja guardados a frente da posicao atual. */
+function bufferedAhead(video: HTMLVideoElement): number {
+  const t = video.currentTime
+  const ranges = video.buffered
+  for (let i = 0; i < ranges.length; i += 1) {
+    if (ranges.start(i) <= t + 0.3 && ranges.end(i) > t) return ranges.end(i) - t
+  }
+  return 0
 }

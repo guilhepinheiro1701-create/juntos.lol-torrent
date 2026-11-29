@@ -1,5 +1,6 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CatalogMeta } from '../catalog/tmdb'
+import { hero, sized } from './media'
 
 const PATHS: Record<string, string> = {
   home: 'M12 3 2 11h3v9h5v-6h4v6h5v-9h3z',
@@ -15,6 +16,12 @@ const PATHS: Record<string, string> = {
   back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z',
   del: 'M22 5v14H8l-6-7 6-7zm-2 2H9l-4.3 5L9 17h11zm-8.6 2 2.1 2.1L15.6 9 17 10.4 14.9 12.5 17 14.6l-1.4 1.4-2.1-2.1-2.1 2.1-1.4-1.4 2.1-2.1-2.1-2.1z',
   space: 'M4 10h2v3h12v-3h2v5H4z',
+  pause: 'M6 4h4v16H6zm8 0h4v16h-4z',
+  back10: 'M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z',
+  fwd10: 'M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z',
+  subs: 'M3 4h18v16H3zm2 2v12h14V6zm2 7h4v2H7zm6 0h4v2h-4zm-6-3h10v2H7z',
+  next: 'M6 5v14l9-7zm10 0h2v14h-2z',
+  restart: 'M12 4V1L8 5l4 4V6a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z',
 }
 
 export function Icon({ name, size = 32 }: { name: keyof typeof PATHS | string; size?: number }) {
@@ -25,16 +32,44 @@ export function Icon({ name, size = 32 }: { name: keyof typeof PATHS | string; s
   )
 }
 
-/** Imagem que aparece suave quando carrega (e some sem quebrar quando falha). */
-export function Img({ src, className, alt = '' }: { src?: string; className?: string; alt?: string }) {
+// Um observador so para todas as imagens: a imagem so e pedida quando chega
+// perto da tela (inclusive por transform, que o IntersectionObserver enxerga).
+const waiting = new Map<Element, () => void>()
+let observer: IntersectionObserver | null = null
+function watch(element: Element, show: () => void): () => void {
+  if (typeof IntersectionObserver === 'undefined') { show(); return () => {} }
+  if (!observer) {
+    observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue
+        const reveal = waiting.get(entry.target)
+        waiting.delete(entry.target)
+        observer?.unobserve(entry.target)
+        reveal?.()
+      }
+    }, { rootMargin: '400px 900px' })
+  }
+  waiting.set(element, show)
+  observer.observe(element)
+  return () => { waiting.delete(element); observer?.unobserve(element) }
+}
+
+/** Imagem preguicosa que aparece suave quando carrega (e some sem quebrar quando falha). */
+export function Img({ src, className, alt = '', eager }: { src?: string; className?: string; alt?: string; eager?: boolean }) {
+  const [near, setNear] = useState(Boolean(eager))
   const [loaded, setLoaded] = useState<string | null>(null)
   const [broken, setBroken] = useState<string | null>(null)
-  // Uma imagem do cache pode terminar antes do React ligar o onLoad.
+  const holder = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (near || !holder.current) return
+    return watch(holder.current, () => setNear(true))
+  }, [near])
   const check = useCallback((img: HTMLImageElement | null) => {
     if (img && img.complete && img.naturalWidth > 0) setLoaded(img.getAttribute('src'))
   }, [])
   if (!src || broken === src) return <div className={`${className ?? ''} tv-img-missing`} />
-  return <img ref={check} className={`${className ?? ''} tv-img${loaded === src ? ' is-in' : ''}`} src={src} alt={alt} onLoad={() => setLoaded(src)} onError={() => setBroken(src)} />
+  if (!near) return <div ref={holder} className={`${className ?? ''} tv-img-missing`} />
+  return <img ref={check} decoding="async" className={`${className ?? ''} tv-img${loaded === src ? ' is-in' : ''}`} src={src} alt={alt} onLoad={() => setLoaded(src)} onError={() => setBroken(src)} />
 }
 
 interface CardProps {
@@ -43,23 +78,23 @@ interface CardProps {
   onFocusMeta?: (meta: CatalogMeta) => void
 }
 
-export function PosterCard({ meta, onSelect, onFocusMeta }: CardProps) {
+export const PosterCard = memo(function PosterCard({ meta, onSelect, onFocusMeta }: CardProps) {
   return (
-    <button type="button" className="tv-card tv-poster" data-focus onClick={() => onSelect(meta)} onFocus={() => onFocusMeta?.(meta)}>
-      <Img src={meta.poster} className="tv-poster-img" />
+    <button type="button" className="tv-card tv-poster" data-focus onClick={() => onSelect(meta)} onFocus={() => (onFocusMeta ?? hero.set)(meta)}>
+      <Img src={sized(meta.poster, 'w342')} className="tv-poster-img" />
       {!meta.poster ? <span className="tv-poster-name">{meta.name}</span> : null}
     </button>
   )
-}
+})
 
-export function Top10Card({ meta, rank, onSelect, onFocusMeta }: CardProps & { rank: number }) {
+export const Top10Card = memo(function Top10Card({ meta, rank, onSelect, onFocusMeta }: CardProps & { rank: number }) {
   return (
-    <button type="button" className="tv-card tv-top10" data-focus onClick={() => onSelect(meta)} onFocus={() => onFocusMeta?.(meta)}>
+    <button type="button" className="tv-card tv-top10" data-focus onClick={() => onSelect(meta)} onFocus={() => (onFocusMeta ?? hero.set)(meta)}>
       <span className="tv-top10-rank">{rank}</span>
-      <span className="tv-top10-poster"><Img src={meta.poster} className="tv-poster-img" /></span>
+      <span className="tv-top10-poster"><Img src={sized(meta.poster, 'w342')} className="tv-poster-img" /></span>
     </button>
   )
-}
+})
 
 export function Row({ title, children, first }: { title: string; children: ReactNode; first?: boolean }) {
   return (

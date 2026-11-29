@@ -5,7 +5,7 @@ import { isTorrentError, torrentErrorKey } from '../torrentErrors'
 import { Browse } from './Browse'
 import { HOME_ROWS, MOVIE_ROWS, SERIES_ROWS } from './data'
 import { Details } from './Details'
-import { KEY, focusElement, focusFirst, isKey, move, rememberContent, type Direction } from './focus'
+import { KEY, focusElement, focusFirst, isKey, move, rememberContent, throttleRepeat, type Direction } from './focus'
 import { MyListScreen, Search } from './Search'
 import { SettingsScreen } from './SettingsScreen'
 import { NoSourcesError, episodeName, startTitle, type StartStage } from './start'
@@ -16,7 +16,7 @@ type Section = 'search' | 'home' | 'movies' | 'series' | 'list' | 'settings'
 
 type Layer =
   | { kind: 'details'; item: CatalogMeta; back: HTMLElement | null }
-  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; back: HTMLElement | null }
+  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; badges: string[]; next?: { label: string; play: () => void }; back: HTMLElement | null }
   | { kind: 'trailer'; ytId: string; back: HTMLElement | null }
 
 type NewLayer = Layer extends infer L ? (L extends Layer ? Omit<L, 'back'> : never) : never
@@ -45,6 +45,8 @@ const STAGES: Record<StartStage, string> = {
   open: 'Abrindo o vídeo…',
 }
 
+const pace = throttleRepeat(110)
+
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
 
 interface TizenWindow {
@@ -68,6 +70,13 @@ function exitApp() {
   history.back()
 }
 
+/** O episodio depois deste (pulando especiais), ou nada. */
+function nextEpisode(detail: MetaDetail, video: MetaVideo): MetaVideo | undefined {
+  const sorted = detail.videos.filter((v) => v.season > 0).sort((a, b) => a.season - b.season || a.episode - b.episode)
+  const at = sorted.findIndex((v) => v.season === video.season && v.episode === video.episode)
+  return at >= 0 ? sorted[at + 1] : undefined
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof NoSourcesError) return 'Nenhuma fonte disponível para este título agora. Tente outro título ou mais tarde.'
   if (isTorrentError(error)) return translate('pt-BR', torrentErrorKey(error))
@@ -85,6 +94,7 @@ export function TvApp() {
   const navRef = useRef<HTMLElement>(null)
 
   useEffect(registerRemoteKeys, [])
+
 
   const say = useCallback((message: string) => {
     setToast(message)
@@ -108,6 +118,14 @@ export function TvApp() {
     })
   }, [])
 
+  // So no modo de desenvolvimento: abre o player direto (#play=SALA), para
+  // testar os controles sem passar pelo torrent.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    const match = /^#play=([A-Z0-9]+)$/.exec(location.hash)
+    if (match) push({ kind: 'player', roomId: match[1], title: 'Teste', subtitle: 'Episódio de teste', badges: ['4K', 'HDR', 'Dublado · Dual'], next: { label: 'T1:E2 · Próximo', play: () => {} } })
+  }, [push])
+
   const open = useCallback((item: CatalogMeta) => push({ kind: 'details', item }), [push])
 
   const play = useCallback((detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number) => {
@@ -116,10 +134,15 @@ export function TvApp() {
     const backdrop = detail.background || detail.poster
     setStarting({ title: detail.name, subtitle, backdrop, stage: 'search', abort })
     startTitle(detail, video, abort.signal, (stage) => setStarting((now) => (now && now.abort === abort ? { ...now, stage } : now)), resumeAtMs)
-      .then((roomId) => {
+      .then(({ roomId, badges }) => {
         if (abort.signal.aborted) return
         setStarting(null)
-        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop })
+        const following = video ? nextEpisode(detail, video) : undefined
+        const next = following ? {
+          label: `T${following.season}:E${following.episode}${following.name ? ` · ${following.name}` : ''}`,
+          play: () => { popRef.current(); window.setTimeout(() => playRef.current(detail, following, 0), 50) },
+        } : undefined
+        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop, badges, next })
       }, (error: unknown) => {
         if (abort.signal.aborted) return
         console.error('tv start failed', error)
@@ -127,6 +150,10 @@ export function TvApp() {
         say(errorMessage(error))
       })
   }, [push, say])
+  const playRef = useRef(play)
+  playRef.current = play
+  const popRef = useRef(pop)
+  popRef.current = pop
 
   const goSection = useCallback((next: Section) => {
     setSection(next)
@@ -174,7 +201,7 @@ export function TvApp() {
       const direction = ARROWS[event.key]
       if (direction) {
         event.preventDefault()
-        move(direction)
+        if (pace(event)) move(direction)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -249,7 +276,7 @@ export function TvApp() {
         }
         return (
           <div key={key} className="tv-layer">
-            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} onExit={pop} />
+            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} badges={layer.badges} next={layer.next} onExit={pop} />
           </div>
         )
       })}

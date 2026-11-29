@@ -76,3 +76,21 @@ describe('episodeFits (o indexador busca so pelo nome da serie)', () => {
     expect(episodeFits({ title: 'Homem de Ferro' }, 'tt0371746')).toBe(true)
   })
 })
+
+describe('fontes novas (TPB e EZTV)', () => {
+  it('le uma linha do apibay e ignora o "sem resultado"', async () => {
+    const { fromPirateBay } = await import('./builtin-source.js') as unknown as { fromPirateBay: (raw: unknown) => { infoHash: string; title: string } | null }
+    expect(fromPirateBay({ id: '0', name: 'No results returned', info_hash: '0'.repeat(40) })).toBeNull()
+    const row = fromPirateBay({ id: '1', name: 'Filme.2021.1080p.DUAL', info_hash: 'A'.repeat(40), seeders: '12', size: '2147483648' })
+    expect(row?.infoHash).toBe('a'.repeat(40))
+    expect(row?.title).toContain('👤 12')
+    expect(row?.title).toContain('💾 2.00 GB')
+  })
+
+  it('do EZTV so fica o episodio pedido', async () => {
+    const { fromEztv } = await import('./builtin-source.js') as unknown as { fromEztv: (raw: unknown, ctx: unknown) => unknown }
+    const raw = { hash: 'b'.repeat(40), season: '1', episode: '2', seeds: 5, size_bytes: '1000', filename: 'Show.S01E02.mkv' }
+    expect(fromEztv(raw, { id: 'tt1:1:2' })).not.toBeNull()
+    expect(fromEztv(raw, { id: 'tt1:1:3' })).toBeNull()
+  })
+})

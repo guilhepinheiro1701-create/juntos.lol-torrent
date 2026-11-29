@@ -1,29 +1,35 @@
 /**
- * Navegacao por controle remoto: as setas levam o foco ao item focavel mais
- * proximo naquela direcao, pela geometria da tela (o mesmo principio da
- * "spatial navigation" das TVs).
+ * Navegacao por controle remoto.
  *
- * - Focavel e o que tem `data-focus`. Fora da tela ativa (`data-screen` sem
- *   `data-active`) nada conta.
- * - Cada fileira (`data-row`) lembra o ultimo item focado: descer e subir de
- *   volta devolve o foco ao mesmo cartao, como nas plataformas de streaming.
- * - A rolagem acompanha: a fileira anda para o item ficar a esquerda, e a
- *   pagina rola para a fileira ficar no terco de cima.
+ * Feita para ser barata na TV: cada tecla le a geometria de poucas coisas (a
+ * fileira atual e a vizinha), nunca de todos os cartoes da tela, e a rolagem
+ * e sempre um `transform` (que a GPU anima), nunca `scrollTop`.
+ *
+ * - Focavel e o que tem `data-focus`, dentro da camada `data-layer-top`.
+ * - Fileiras (`data-row`): esquerda/direita andam pela ordem; cima/baixo vao
+ *   para a fileira vizinha, no item lembrado (como nas plataformas de
+ *   streaming) ou no mais perto na horizontal.
+ * - `data-track` (a faixa da fileira) desliza para o item ficar a esquerda.
+ * - `data-scroll` (a pagina) desliza o primeiro filho para a fileira ficar a
+ *   `data-scroll` px do topo; `data-scroll-top` dentro dela fixa no topo.
+ * - O menu lateral (`data-nav`) so se entra pela esquerda.
  */
 export type Direction = 'up' | 'down' | 'left' | 'right'
 
 const lastInRow = new WeakMap<Element, HTMLElement>()
 let lastContent: HTMLElement | null = null
 
-function visible(element: HTMLElement): boolean {
-  if (element.getAttribute('aria-hidden') === 'true' || (element as HTMLButtonElement).disabled) return false
-  const rect = element.getBoundingClientRect()
-  return rect.width > 0 && rect.height > 0
+function shown(element: HTMLElement): boolean {
+  // offsetParent e nulo quando algum ancestral esta com display:none.
+  return element.offsetParent !== null && !(element as HTMLButtonElement).disabled
 }
 
-export function focusables(root: ParentNode = document): HTMLElement[] {
-  const scope = (root === document ? document.querySelector('[data-layer-top]') ?? document : root) as ParentNode
-  return Array.from(scope.querySelectorAll<HTMLElement>('[data-focus]')).filter(visible)
+function layer(): ParentNode {
+  return document.querySelector('[data-layer-top]') ?? document
+}
+
+export function focusables(root: ParentNode = layer()): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>('[data-focus]')).filter(shown)
 }
 
 function center(rect: DOMRect) {
@@ -49,6 +55,35 @@ export function pickNext(from: DOMRect, candidates: Array<{ el: HTMLElement; rec
   return best
 }
 
+/** Distancia de `element` ate `ancestor`, somando offsetTop (sem forcar layout de mais nada). */
+function offsetWithin(element: HTMLElement, ancestor: HTMLElement): number {
+  let top = 0
+  let node: HTMLElement | null = element
+  while (node && node !== ancestor) {
+    top += node.offsetTop
+    node = node.offsetParent as HTMLElement | null
+  }
+  return top
+}
+
+function bringIntoView(element: HTMLElement) {
+  const track = element.closest<HTMLElement>('[data-track]')
+  if (track) {
+    const item = (element.parentElement === track ? element : element.closest<HTMLElement>('[data-track] > *')) ?? element
+    const first = track.firstElementChild as HTMLElement | null
+    const target = Math.max(0, item.offsetLeft - (first ? first.offsetLeft : 0) - (Number(track.dataset.track) || 0))
+    track.style.transform = `translate3d(${-target}px,0,0)`
+  }
+  const page = element.closest<HTMLElement>('[data-scroll]')
+  const inner = page?.firstElementChild as HTMLElement | null
+  if (page && inner) {
+    const anchor = Number(page.dataset.scroll) || 0
+    const row = element.closest<HTMLElement>('[data-row]') ?? element
+    const target = element.closest('[data-scroll-top]') ? 0 : Math.max(0, offsetWithin(row, inner) - anchor)
+    inner.style.transform = `translate3d(0,${-target}px,0)`
+  }
+}
+
 export function focusElement(element: HTMLElement | null, scroll = true): void {
   if (!element) return
   element.focus({ preventScroll: true })
@@ -57,75 +92,81 @@ export function focusElement(element: HTMLElement | null, scroll = true): void {
   if (scroll) bringIntoView(element)
 }
 
-function bringIntoView(element: HTMLElement) {
-  const track = element.closest<HTMLElement>('[data-track]')
-  if (track) {
-    const pad = Number(track.dataset.track) || 0
-    const first = track.firstElementChild as HTMLElement | null
-    const item = (element.parentElement === track ? element : element.closest<HTMLElement>('[data-track] > *')) ?? element
-    const target = item.offsetLeft - (first ? first.offsetLeft : 0) - pad
-    track.style.transform = `translate3d(${-Math.max(0, target)}px,0,0)`
+function rowItems(row: Element): HTMLElement[] {
+  return Array.from(row.querySelectorAll<HTMLElement>('[data-focus]')).filter(shown)
+}
+
+/** O item de uma fileira mais perto, na horizontal, de `x` (so le a fileira). */
+function nearestInRow(row: Element, x: number): HTMLElement | null {
+  const remembered = lastInRow.get(row)
+  if (remembered && remembered.isConnected && shown(remembered)) return remembered
+  let best: HTMLElement | null = null
+  let gap = Infinity
+  for (const item of rowItems(row)) {
+    const rect = item.getBoundingClientRect()
+    const d = Math.abs(rect.left + rect.width / 2 - x)
+    if (d < gap) { gap = d; best = item }
   }
-  const page = element.closest<HTMLElement>('[data-scroll]')
-  if (page) {
-    const row = element.closest<HTMLElement>('[data-row]') ?? element
-    const anchor = Number(page.dataset.scroll) || 0
-    const pageRect = page.getBoundingClientRect()
-    const rowRect = row.getBoundingClientRect()
-    const top = element.closest('[data-scroll-top]') ? 0 : page.scrollTop + rowRect.top - pageRect.top - anchor
-    page.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
-  }
+  return best
 }
 
 export function move(direction: Direction): boolean {
-  const all = focusables()
-  if (all.length === 0) return false
+  const scope = layer()
   const current = document.activeElement as HTMLElement | null
-  if (!current || !all.includes(current)) {
-    focusElement(all[0])
+  if (!current || current === document.body || !(scope as Node).contains(current)) {
+    focusFirst(scope)
     return true
   }
-  const fromRect = current.getBoundingClientRect()
-  const currentRow = current.closest('[data-row]')
-  // Dentro da fileira, esquerda/direita andam pela ordem dos itens (mais
-  // previsivel que geometria quando a fileira desliza).
-  if (currentRow && (direction === 'left' || direction === 'right')) {
-    const items = Array.from(currentRow.querySelectorAll<HTMLElement>('[data-focus]')).filter((el) => all.includes(el))
-    const index = items.indexOf(current)
-    const next = items[index + (direction === 'right' ? 1 : -1)]
+  const nav = document.querySelector<HTMLElement>('[data-nav]')
+  const inNav = nav ? nav.contains(current) : false
+
+  if (nav && inNav) {
+    if (direction === 'left') return true
+    if (direction === 'right') {
+      const back = lastContent && lastContent.isConnected && shown(lastContent) ? lastContent : null
+      focusElement(back ?? focusables(scope).find((el) => !nav.contains(el)) ?? null)
+      return true
+    }
+    const items = rowItems(nav)
+    const next = items[items.indexOf(current) + (direction === 'down' ? 1 : -1)]
+    if (next) focusElement(next, false)
+    return true
+  }
+
+  const row = current.closest('[data-row]')
+  if (row && (direction === 'left' || direction === 'right')) {
+    const items = rowItems(row)
+    const next = items[items.indexOf(current) + (direction === 'right' ? 1 : -1)]
     if (next) { focusElement(next); return true }
     if (direction === 'right') return true
   }
-  // O menu lateral (`data-nav`) e um mundo a parte: so se entra nele pela
-  // esquerda, caindo na secao atual, e ao sair pela direita o foco volta ao
-  // cartao onde a pessoa estava.
-  const nav = document.querySelector<HTMLElement>('[data-nav]')
-  const inNav = nav ? nav.contains(current) : false
-  if (nav && inNav) {
-    if (direction === 'right') {
-      const back = lastContent && lastContent.isConnected && all.includes(lastContent) ? lastContent : null
-      const target = back ?? pickNext(fromRect, all.filter((el) => !nav.contains(el)).map((el) => ({ el, rect: el.getBoundingClientRect() })), 'right')
-      if (target) focusElement(target)
-      return true
+
+  // Cima/baixo entre fileiras: a vizinha na ordem do documento.
+  if (row && (direction === 'up' || direction === 'down')) {
+    const rows = Array.from(scope.querySelectorAll<HTMLElement>('[data-row]')).filter((r) => (!nav || !nav.contains(r)) && rowItems(r).length > 0)
+    const at = rows.indexOf(row as HTMLElement)
+    const neighbour = rows[at + (direction === 'down' ? 1 : -1)]
+    if (neighbour) {
+      const rect = current.getBoundingClientRect()
+      const target = nearestInRow(neighbour, rect.left + rect.width / 2)
+      if (target) { focusElement(target); return true }
     }
-    if (direction === 'left') return true
+    // Sem fileira vizinha: talvez um botao solto (geometria abaixo).
   }
-  const pool = all.filter((el) => el !== current && (!nav || inNav || !nav.contains(el)))
-  let next = pickNext(fromRect, pool.map((el) => ({ el, rect: el.getBoundingClientRect() })), direction)
-  if (!next && nav && !inNav && direction === 'left') {
-    lastContent = current
-    const here = nav.querySelector<HTMLElement>('[data-nav-current]') ?? focusables(nav)[0] ?? null
-    focusElement(here)
+
+  const pool = focusables(scope).filter((el) => el !== current && (!nav || !nav.contains(el)) && (!row || !row.contains(el)))
+  const next = pickNext(current.getBoundingClientRect(), pool.map((el) => ({ el, rect: el.getBoundingClientRect() })), direction)
+  if (next) {
+    const nextRow = next.closest('[data-row]')
+    focusElement(nextRow && (direction === 'up' || direction === 'down') ? (nearestInRow(nextRow, center(current.getBoundingClientRect()).x) ?? next) : next)
     return true
   }
-  if (!next) return false
-  const row = next.closest('[data-row]')
-  if (row && row !== currentRow && (direction === 'up' || direction === 'down')) {
-    const remembered = lastInRow.get(row)
-    if (remembered && remembered.isConnected && all.includes(remembered)) next = remembered
+  if (nav && direction === 'left') {
+    lastContent = current
+    focusElement(nav.querySelector<HTMLElement>('[data-nav-current]') ?? rowItems(nav)[0] ?? null, false)
+    return true
   }
-  focusElement(next)
-  return true
+  return false
 }
 
 /** Guarda onde a pessoa estava antes de ir ao menu (Voltar tambem leva ao menu). */
@@ -136,9 +177,24 @@ export function rememberContent(element: HTMLElement | null): void {
 /** Foca o primeiro focavel de uma area (ou o que tem `data-autofocus`). */
 export function focusFirst(root: ParentNode = document): void {
   const preferred = root.querySelector<HTMLElement>('[data-autofocus]')
-  if (preferred && visible(preferred)) { focusElement(preferred); return }
-  const [first] = focusables(root)
+  if (preferred && shown(preferred)) { focusElement(preferred); return }
+  const nav = document.querySelector('[data-nav]')
+  const first = focusables(root).find((el) => !nav || !nav.contains(el) || root === nav)
   focusElement(first ?? null)
+}
+
+/**
+ * Segurar uma seta no controle dispara dezenas de teclas por segundo; a TV
+ * nao precisa animar todas. Uma a cada `ms`.
+ */
+export function throttleRepeat(ms: number): (event: KeyboardEvent) => boolean {
+  let last = 0
+  return (event) => {
+    const now = performance.now()
+    if (event.repeat && now - last < ms) return false
+    last = now
+    return true
+  }
 }
 
 /** Teclas do controle Samsung (Tizen) e equivalentes de teclado para testar no PC. */
