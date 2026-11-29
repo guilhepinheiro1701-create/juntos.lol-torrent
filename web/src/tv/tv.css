@@ -450,7 +450,7 @@ h1, h2, p { margin: 0; }
 .tvp-next-bar span { display: block; height: 100%; background: #fff; transition: width 500ms linear; }
 .tvp-next-hint { display: block; margin-top: 12px; font-size: 21px; color: var(--muted); }
 .tvp-menu {
-  position: absolute; top: 0; right: 0; bottom: 0; width: 900px; z-index: 8;
+  position: absolute; top: 0; right: 0; bottom: 0; width: 1340px; z-index: 8;
   display: flex; padding: 100px 60px;
   background: linear-gradient(270deg, rgba(10, 11, 16, 0.97) 70%, rgba(10, 11, 16, 0));
   animation: tv-rise 220ms ease both;
@@ -469,3 +469,8 @@ h1, h2, p { margin: 0; }
 
 /* A pagina rola por transform no filho (a GPU anima), nunca por scrollTop. */
 .tv-scroll-inner { position: relative; transition: transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+
+.tvp-menu-note { font-size: 21px !important; line-height: 1.4; margin-top: 6px !important; max-width: 340px; }
+.tv-starting-info { margin-top: 14px; font-size: 24px; color: var(--muted); max-width: 1300px; }
+.tv-poster-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 6px; border-radius: 3px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
+.tv-poster-bar > span { display: block; height: 100%; background: var(--accent); }

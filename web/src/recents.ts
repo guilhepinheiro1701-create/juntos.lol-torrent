@@ -123,7 +123,7 @@ export function notePosition(roomId: string, positionMs: number, durationMs: num
   const entry = entries.find((candidate) => candidate.key === key)
   if (!entry) return
   const duration = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : entry.durationMs
-  if (Math.abs(entry.positionMs - positionMs) < 1_000 && duration === entry.durationMs) return
+  if (Math.abs(entry.positionMs - positionMs) < 200 && duration === entry.durationMs) return
   write([{ ...entry, positionMs, durationMs: duration, updatedAt: Date.now() }, ...entries.filter((other) => other.key !== key)])
 }
 

@@ -78,11 +78,12 @@ interface CardProps {
   onFocusMeta?: (meta: CatalogMeta) => void
 }
 
-export const PosterCard = memo(function PosterCard({ meta, onSelect, onFocusMeta }: CardProps) {
+export const PosterCard = memo(function PosterCard({ meta, onSelect, onFocusMeta, progress }: CardProps & { progress?: number }) {
   return (
     <button type="button" className="tv-card tv-poster" data-focus onClick={() => onSelect(meta)} onFocus={() => (onFocusMeta ?? hero.set)(meta)}>
       <Img src={sized(meta.poster, 'w342')} className="tv-poster-img" />
       {!meta.poster ? <span className="tv-poster-name">{meta.name}</span> : null}
+      {progress ? <span className="tv-poster-bar"><span style={{ width: `${Math.round(progress * 100)}%` }} /></span> : null}
     </button>
   )
 })

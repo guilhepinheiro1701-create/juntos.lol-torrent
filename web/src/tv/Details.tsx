@@ -2,16 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ratingTone, useAgeRating } from '../catalog/ageRating'
 import type { CatalogMeta, MetaDetail, MetaVideo } from '../catalog/tmdb'
 import { toggleList, useInList } from '../myList'
-import { episodeLabel, formatClock, isFinished, recentFor, subscribeRecents } from '../recents'
+import { episodeLabel, forgetRecent, isFinished, recentFor, subscribeRecents } from '../recents'
+import type { TitlePick } from '../catalog/MetaDetails'
+import { prefetchSources } from './start'
 import { meta as loadMeta } from './data'
 import { focusElement, focusFirst } from './focus'
 import { Icon, Img, Row, Spinner } from './ui'
-import { sized } from './media'
+import { remainingLabel, sized } from './media'
 
 export interface DetailsProps {
   item: CatalogMeta
   active: boolean
-  onPlay: (detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number) => void
+  onPlay: (detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number, preferred?: TitlePick) => void
   onTrailer: (ytId: string) => void
 }
 
@@ -94,6 +96,13 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
   const year = (detail?.releaseInfo || item.releaseInfo || '').slice(0, 4)
   const facts = [year, detail?.runtime, detail?.imdbRating ? `★ ${detail.imdbRating}` : '', seasons.filter((n) => n > 0).length > 0 ? `${seasons.filter((n) => n > 0).length} temporada${seasons.filter((n) => n > 0).length > 1 ? 's' : ''}` : ''].filter(Boolean)
   const playVideo = detail?.type === 'series' ? (nextVideo ?? firstVideo) : undefined
+  // As fontes do que o botao principal vai tocar ja sao buscadas agora.
+  const prefetchVideo = resumable ? resumeVideo : playVideo
+  useEffect(() => {
+    if (!detail || !active) return
+    const timer = window.setTimeout(() => prefetchSources(detail, prefetchVideo), 600)
+    return () => window.clearTimeout(timer)
+  }, [detail, active, prefetchVideo])
   const playLabel = detail?.type === 'series' && playVideo ? `Assistir T${playVideo.season}:E${playVideo.episode}` : 'Assistir'
 
   return (
@@ -116,9 +125,9 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
               <div className="tv-actions" data-row>
                 {resumable ? (
                   <button type="button" className="tv-btn is-primary" data-focus data-autofocus
-                    onClick={() => onPlay(detail, resumeVideo, resumable.positionMs)}>
+                    onClick={() => onPlay(detail, resumeVideo, resumable.positionMs, resumable.pick)}>
                     <Icon name="play" size={34} />
-                    <span>Continuar{detail.type === 'series' && resumable.season ? ` ${episodeLabel(resumable)}` : ''}<small>{formatClock(resumable.positionMs)}</small></span>
+                    <span>Continuar{detail.type === 'series' && resumable.season ? ` ${episodeLabel(resumable)}` : ''}<small>{remainingLabel(resumable)}</small></span>
                   </button>
                 ) : null}
                 <button type="button" className={`tv-btn${resumable ? '' : ' is-primary'}`} data-focus data-autofocus={resumable ? undefined : true}
@@ -128,6 +137,11 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
                 {detail.trailers.length > 0 ? (
                   <button type="button" className="tv-btn" data-focus onClick={() => onTrailer(detail.trailers[0].ytId)}>
                     <Icon name="trailer" size={34} /><span>Trailer</span>
+                  </button>
+                ) : null}
+                {resumable ? (
+                  <button type="button" className="tv-btn tv-btn-round" data-focus aria-label="Tirar de Continuar assistindo" onClick={() => forgetRecent(resumable.key)}>
+                    <Icon name="del" size={34} /><span className="tv-btn-tip">Tirar de Continuar</span>
                   </button>
                 ) : null}
                 <button type="button" className={`tv-btn tv-btn-round${saved ? ' is-on' : ''}`} data-focus aria-label="Minha lista"
@@ -161,7 +175,7 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
                   const pct = watching && recent.durationMs > 0 ? Math.min(100, (recent.positionMs / recent.durationMs) * 100) : 0
                   return (
                     <button key={video.id} type="button" data-focus className="tv-card tv-episode"
-                      onClick={() => onPlay(detail, video, watching && !isFinished(recent) ? recent.positionMs : 0)}>
+                      onClick={() => onPlay(detail, video, watching && !isFinished(recent) ? recent.positionMs : 0, watching ? recent.pick : undefined)}>
                       <span className="tv-episode-thumb">
                         <Img src={sized(video.thumbnail, 'w500') || sized(detail.background, 'w780')} className="tv-wide-img" />
                         <span className="tv-wide-play"><Icon name="play" size={36} /></span>

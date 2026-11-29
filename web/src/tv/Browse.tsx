@@ -5,21 +5,32 @@ import { episodeLabel, isFinished, readRecents, subscribeRecents, type RecentEnt
 import { catalog, meta as loadMeta, type RowDef } from './data'
 import { focusFirst } from './focus'
 import { Icon, Img, PosterCard, Row, Top10Card } from './ui'
-import { hero, sized } from './media'
+import { hero, remainingLabel, sized } from './media'
 
 export interface BrowseProps {
   rows: RowDef[]
   /** So o inicio mostra Continuar e Minha lista. */
   personal?: boolean
   active: boolean
-  onOpen: (meta: CatalogMeta, autoplay?: boolean) => void
+  onOpen: (meta: CatalogMeta) => void
+  onResume?: (entry: RecentEntry) => void
 }
 
 type RowState = { status: 'loading' } | { status: 'ready'; metas: CatalogMeta[] } | { status: 'error' }
 
-function useRecents(): RecentEntry[] {
+/** Os recentes - atualizados so com a tela visivel (o player grava a cada 5s). */
+function useRecents(active: boolean): RecentEntry[] {
   const [entries, setEntries] = useState(readRecents)
-  useEffect(() => subscribeRecents(() => setEntries(readRecents())), [])
+  const stale = useRef(false)
+  const activeRef = useRef(active)
+  activeRef.current = active
+  useEffect(() => subscribeRecents(() => {
+    if (activeRef.current) setEntries(readRecents())
+    else stale.current = true
+  }), [])
+  useEffect(() => {
+    if (active && stale.current) { stale.current = false; setEntries(readRecents()) }
+  }, [active])
   return entries
 }
 
@@ -77,16 +88,16 @@ function ContinueCard({ entry, onSelect, onFocusMeta }: { entry: RecentEntry; on
       <Img src={sized(entry.background, 'w780') || sized(entry.poster, 'w342')} className="tv-wide-img" />
       <span className="tv-wide-shade" />
       <span className="tv-wide-play"><Icon name="play" size={40} /></span>
-      <span className="tv-wide-name">{entry.name}{label ? <small>{label}</small> : null}</span>
+      <span className="tv-wide-name">{entry.name}<small>{[label, remainingLabel(entry)].filter(Boolean).join(' · ')}</small></span>
       <span className="tv-wide-bar"><span style={{ width: `${pct}%` }} /></span>
     </button>
   )
 }
 
-export function Browse({ rows, personal, active, onOpen }: BrowseProps) {
+export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps) {
   const [states, setStates] = useState<Record<string, RowState>>({})
   const list = useMyList()
-  const recents = useRecents()
+  const recents = useRecents(active)
   const rootRef = useRef<HTMLDivElement>(null)
   const focusedOnce = useRef(false)
 
@@ -116,6 +127,11 @@ export function Browse({ rows, personal, active, onOpen }: BrowseProps) {
     if (root && !root.contains(document.activeElement)) window.setTimeout(() => focusFirst(root), 30)
   }, [active, firstReady])
 
+  // Progresso por titulo, para a barrinha nos cartazes de quem esta no meio.
+  const progressOf = new Map<string, number>()
+  for (const entry of recents) {
+    if (entry.durationMs > 0 && !isFinished(entry) && entry.positionMs > 30_000) progressOf.set(`${entry.type}:${entry.catalogId}`, entry.positionMs / entry.durationMs)
+  }
   const continuing = personal ? recents.filter((entry) => !isFinished(entry) && entry.positionMs > 30_000).slice(0, 12) : []
   let index = 0
 
@@ -128,7 +144,7 @@ export function Browse({ rows, personal, active, onOpen }: BrowseProps) {
           <Row title="Continuar assistindo" first={index++ === 0}>
             {continuing.map((entry) => {
               const asMeta: CatalogMeta = { id: entry.catalogId, type: entry.type, name: entry.name, poster: entry.poster, background: entry.background, releaseInfo: '' }
-              return <ContinueCard key={entry.key} entry={entry} onSelect={() => onOpen(asMeta, true)} onFocusMeta={() => hero.set(asMeta)} />
+              return <ContinueCard key={entry.key} entry={entry} onSelect={() => (onResume ? onResume(entry) : onOpen(asMeta))} onFocusMeta={() => hero.set(asMeta)} />
             })}
           </Row>
         ) : null}
@@ -155,7 +171,7 @@ export function Browse({ rows, personal, active, onOpen }: BrowseProps) {
             <Row key={row.key} title={row.title} first={index++ === 0}>
               {state.metas.map((meta, i) => (row.top10
                 ? <Top10Card key={meta.id} meta={meta} rank={i + 1} onSelect={onOpen} />
-                : <PosterCard key={meta.id} meta={meta} onSelect={onOpen} />))}
+                : <PosterCard key={meta.id} meta={meta} onSelect={onOpen} progress={progressOf.get(`${meta.type}:${meta.id}`)} />))}
             </Row>
           )
         })}

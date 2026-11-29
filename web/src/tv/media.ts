@@ -1,4 +1,15 @@
 import type { CatalogMeta } from '../catalog/tmdb'
+import { formatClock, type RecentEntry } from '../recents'
+
+/** "restam 23 min", ou o ponto em que parou quando a duracao e desconhecida. */
+export function remainingLabel(entry: Pick<RecentEntry, 'positionMs' | 'durationMs'>): string {
+  if (entry.durationMs > entry.positionMs) {
+    const minutes = Math.max(1, Math.round((entry.durationMs - entry.positionMs) / 60_000))
+    return minutes >= 60 ? `restam ${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}` : `restam ${minutes} min`
+  }
+  return formatClock(entry.positionMs)
+}
+
 
 /**
  * O tamanho que a TV precisa de cada imagem do TMDB. O catalogo manda fundos

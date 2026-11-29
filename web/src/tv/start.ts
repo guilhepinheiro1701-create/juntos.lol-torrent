@@ -36,6 +36,51 @@ async function sourcesFor(target: StreamTarget, signal: AbortSignal): Promise<Ca
   return parseStreams({ streams: raw }, id, 'juntos-br')
 }
 
+/**
+ * Cache das fontes por titulo/episodio. A busca nos ~20 provedores leva de 5
+ * a 12 segundos; repetida (voltar ao mesmo titulo, proximo episodio ja
+ * buscado de antemao) sai na hora. Fica na memoria e na sessao da TV.
+ */
+const SOURCES_TTL_MS = 20 * 60_000
+const sourcesCache = new Map<string, { at: number; streams: Promise<CatalogStream[]> }>()
+const cacheKey = (target: StreamTarget) => `${target.type}:${target.id}:${target.season ?? ''}:${target.episode ?? ''}`
+
+function cachedSources(target: StreamTarget, signal?: AbortSignal): Promise<CatalogStream[]> {
+  const key = cacheKey(target)
+  const hit = sourcesCache.get(key)
+  if (hit && Date.now() - hit.at < SOURCES_TTL_MS) return hit.streams
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(`ss.tv.src.${key}`) ?? 'null') as { at: number; streams: CatalogStream[] } | null
+    if (stored && Date.now() - stored.at < SOURCES_TTL_MS && stored.streams.length > 0) {
+      const streams = Promise.resolve(stored.streams)
+      sourcesCache.set(key, { at: stored.at, streams })
+      return streams
+    }
+  } catch {}
+  // A busca antecipada nao pode morrer com o cancelamento de quem pediu.
+  const streams = sourcesFor(target, new AbortController().signal).then((found) => {
+    if (found.length === 0) { sourcesCache.delete(key); return found }
+    try { sessionStorage.setItem(`ss.tv.src.${key}`, JSON.stringify({ at: Date.now(), streams: found })) } catch {}
+    return found
+  }, (error: unknown) => { sourcesCache.delete(key); throw error })
+  sourcesCache.set(key, { at: Date.now(), streams })
+  void signal
+  return streams
+}
+
+export function targetFor(detail: MetaDetail, video?: Pick<MetaVideo, 'season' | 'episode'>): StreamTarget {
+  const imdb = detail.imdbId ?? detail.id
+  return video
+    ? { type: 'series', id: imdb, season: video.season, episode: video.episode }
+    : { type: detail.type, id: imdb }
+}
+
+/** Busca as fontes antes do clique (a pessoa ainda esta lendo a sinopse). */
+export function prefetchSources(detail: MetaDetail, video?: Pick<MetaVideo, 'season' | 'episode'>): void {
+  if (detail.type === 'series' && !video) return
+  void cachedSources(targetFor(detail, video)).catch(() => undefined)
+}
+
 export function episodeName(name: string, video?: Pick<MetaVideo, 'season' | 'episode'>): string {
   if (!video) return name
   return `${name} S${String(video.season).padStart(2, '0')}E${String(video.episode).padStart(2, '0')}`
@@ -76,33 +121,13 @@ export async function startTitle(
   detail: MetaDetail,
   video: MetaVideo | undefined,
   signal: AbortSignal,
-  onStage: (stage: StartStage) => void,
+  onStage: (stage: StartStage, info?: string) => void,
   resumeAtMs = 0,
+  preferred?: TitlePick,
 ): Promise<{ roomId: string; badges: string[] }> {
-  const imdb = detail.imdbId ?? detail.id
-  const target: StreamTarget = video
-    ? { type: 'series', id: imdb, season: video.season, episode: video.episode }
-    : { type: detail.type, id: imdb }
+  const target = targetFor(detail, video)
   releaseTvRooms()
-  onStage('search')
-  const found = await sourcesFor(target, signal)
-  if (signal.aborted) throw new DOMException('cancelled', 'AbortError')
-  const live = await fetchSwarmHealth(found, signal).catch(() => undefined)
   const settings = readTvSettings()
-  const ranked = rankStreams(found, settings.quality, settings.language, true, live)
-  const queue = raceQueue(ranked, live).filter((stream) => stream.location.kind === 'torrent')
-  if (queue.length === 0) throw new NoSourcesError()
-
-  // Dublado escolhido nas configuracoes: so fontes com audio em portugues
-  // disputam primeiro. Antes elas entravam na mesma turma das outras e
-  // ganhava quem respondesse antes - um 4K em ingles, por exemplo.
-  const isPt = (stream: CatalogStream) => stream.languages.includes('🇧🇷')
-  const groups = settings.language === 'dubbed'
-    ? [queue.filter(isPt), queue.filter((stream) => !isPt(stream))]
-    : settings.language === 'original'
-      ? [queue.filter((stream) => !isPt(stream)), queue.filter(isPt)]
-      : [queue]
-
   const toPick = (stream: CatalogStream): TitlePick => ({
     stream,
     target,
@@ -115,23 +140,61 @@ export async function startTitle(
   let opened: Awaited<ReturnType<typeof raceOpen>>['opened'] | null = null
   let used: TitlePick | null = null
   let lastError: unknown = null
-  let round = 0
-  for (const group of groups) {
-    const picks = group.slice(0, 9).map(toPick)
-    for (let start = 0; start < picks.length && !opened; start += RACE_SIZE) {
-      if (round > 0) onStage('retry')
-      round += 1
-      const batch = picks.slice(start, start + RACE_SIZE)
-      try {
-        const won = await raceOpen(batch, signal, batch.length === 1 && start + RACE_SIZE >= picks.length ? undefined : RACE_LISTING_MS, () => onStage('connect'))
-        opened = won.opened
-        used = won.pick
-      } catch (error) {
-        lastError = error
-        if (signal.aborted) throw error
-      }
+
+  // Continuar: a MESMA versao de antes primeiro. Outra release do mesmo
+  // episodio tem outro corte (abertura, creditos, ritmo): so a mesma volta no
+  // quadro exato. E o worker costuma ainda ter os pedacos dela no disco.
+  const same = preferred && preferred.stream.location.kind === 'torrent'
+    && preferred.target.season === target.season && preferred.target.episode === target.episode
+  if (same && preferred) {
+    onStage('connect', `A mesma versão de antes · ${describe(preferred.stream)}`)
+    try {
+      const won = await raceOpen([{ ...preferred, target }], signal, 25_000, () => undefined)
+      opened = won.opened
+      used = won.pick
+    } catch (error) {
+      lastError = error
+      if (signal.aborted) throw error
     }
-    if (opened) break
+  }
+
+  if (!opened) {
+    onStage('search')
+    const found = await cachedSources(target, signal)
+    if (signal.aborted) throw new DOMException('cancelled', 'AbortError')
+    const live = await fetchSwarmHealth(found, signal).catch(() => undefined)
+    const ranked = rankStreams(found, settings.quality, settings.language, true, live)
+    const queue = raceQueue(ranked, live).filter((stream) => stream.location.kind === 'torrent')
+    if (queue.length === 0) throw new NoSourcesError()
+
+    // Dublado escolhido nas configuracoes: so fontes com audio em portugues
+    // disputam primeiro. Antes elas entravam na mesma turma das outras e
+    // ganhava quem respondesse antes - um 4K em ingles, por exemplo.
+    const isPt = (stream: CatalogStream) => stream.languages.includes('🇧🇷')
+    const groups = settings.language === 'dubbed'
+      ? [queue.filter(isPt), queue.filter((stream) => !isPt(stream))]
+      : settings.language === 'original'
+        ? [queue.filter((stream) => !isPt(stream)), queue.filter(isPt)]
+        : [queue]
+
+    let round = 0
+    for (const group of groups) {
+      const picks = group.slice(0, 9).map(toPick)
+      for (let start = 0; start < picks.length && !opened; start += RACE_SIZE) {
+        const batch = picks.slice(start, start + RACE_SIZE)
+        onStage(round > 0 ? 'retry' : 'connect', batch.map((pick) => describe(pick.stream)).join('  ·  '))
+        round += 1
+        try {
+          const won = await raceOpen(batch, signal, batch.length === 1 && start + RACE_SIZE >= picks.length ? undefined : RACE_LISTING_MS, () => undefined)
+          opened = won.opened
+          used = won.pick
+        } catch (error) {
+          lastError = error
+          if (signal.aborted) throw error
+        }
+      }
+      if (opened) break
+    }
   }
   if (!opened || !used) throw lastError ?? new NoSourcesError()
   onStage('open')
@@ -145,6 +208,11 @@ export async function startTitle(
   rememberStart(room.roomID, used, resumeAtMs)
   rememberTvRoom(room.roomID)
   return { roomId: room.roomID, badges: badgesFor(used.stream) }
+}
+
+/** Uma fonte em poucas palavras, para a tela de abertura. */
+function describe(stream: CatalogStream): string {
+  return badgesFor(stream).join(' ')
 }
 
 /** O que a fonte escolhida e, em selos curtos para o player. */

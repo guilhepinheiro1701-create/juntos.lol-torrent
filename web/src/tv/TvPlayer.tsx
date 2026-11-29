@@ -165,10 +165,14 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
         maxBufferLength: 45,
         maxMaxBufferLength: 90,
         maxBufferSize: 180 * 1000 * 1000,
-        backBufferLength: 8,
+        backBufferLength: 20,
         enableWorker: true,
         startFragPrefetch: true,
         nudgeMaxRetry: 10,
+        // O audio ja nasce na faixa certa. Trocar de faixa depois que o
+        // video comecou era o que dessincronizava o audio na TV: o buffer de
+        // audio e esvaziado e recarregado por cima do video ja tocando.
+        ...(readTvSettings().language !== 'original' ? { audioPreference: { lang: 'por' } } : {}),
       })
       hlsRef.current = hls
       hls.on(HlsClass.Events.MANIFEST_PARSED, () => {
@@ -185,7 +189,12 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
         // travar dois segundos depois.
         armGate(bigRef.current ? 8 : 3)
       })
-      hls.on(HlsClass.Events.AUDIO_TRACK_SWITCHED, () => setAudioIndex(hls.audioTrack))
+      hls.on(HlsClass.Events.AUDIO_TRACK_SWITCHED, () => {
+        setAudioIndex(hls.audioTrack)
+        // Realinha audio e video depois de trocar a faixa (o Tizen deixa o
+        // audio novo fora de passo ate um salto).
+        window.setTimeout(() => realignRef.current(), 400)
+      })
       hls.on(HlsClass.Events.ERROR, (_event, data) => {
         if (!data.fatal) return
         if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR && recoveries < 6) { recoveries += 1; window.setTimeout(() => hls.startLoad(), 1_000); return }
@@ -243,13 +252,23 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   absRef.current = absNow
   const durationRef = useRef(durationMs)
   durationRef.current = durationMs
+  const videoDurationRef = useRef(0)
+  const videoNow = videoRef.current
+  if (videoNow && Number.isFinite(videoNow.duration) && videoNow.duration > 0 && !regions) videoDurationRef.current = videoNow.duration * 1000 + offsetMs
+  const regionRef = useRef(region)
+  regionRef.current = region
+  const regionsRef = useRef(regions)
+  regionsRef.current = regions
+  const prefetchTimer = useRef(0)
 
   useEffect(() => {
     const tick = window.setInterval(() => setNowMs(absRef.current()), 500)
+    // A posicao vai para "Continuar assistindo" sempre - mesmo sem a duracao
+    // da sala (a do proprio video serve), e ao sair, com o ponto exato.
     const tell = () => {
       const at = absRef.current()
       void reportPosition(roomId, at)
-      if (durationRef.current > 0) notePosition(roomId, at, durationRef.current)
+      notePosition(roomId, at, durationRef.current || videoDurationRef.current)
     }
     tell()
     const report = window.setInterval(tell, REPORT_MS)
@@ -373,7 +392,17 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
     setScrub(Math.max(0, Math.min(end, from + sign * step)))
     window.clearTimeout(scrubTimer.current)
     scrubTimer.current = window.setTimeout(commitScrub, SCRUB_COMMIT_MS)
-  }, [commitScrub])
+    // Pre-busca: parado ~0,35s num ponto fora do que ja foi preparado, o
+    // servidor ja comeca a baixar e preparar dali antes do OK.
+    window.clearTimeout(prefetchTimer.current)
+    prefetchTimer.current = window.setTimeout(() => {
+      const target = scrubRef.current
+      const r = regionRef.current
+      if (target === null || !regionsRef.current) return
+      if (r && target >= r.startMs && target <= r.startMs + r.producedMs) return
+      void reportPosition(roomId, target)
+    }, 350)
+  }, [commitScrub, roomId])
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current
@@ -387,6 +416,15 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
       video.pause()
     }
   }, [])
+
+  /** Um salto minimo no mesmo ponto: o navegador refaz o encaixe de audio e video. */
+  const realign = useCallback(() => {
+    const video = videoRef.current
+    if (!video || !builtRef.current || video.readyState < 2) return
+    video.currentTime = Math.max(0, video.currentTime - 0.05)
+  }, [])
+  const realignRef = useRef(realign)
+  realignRef.current = realign
 
   const pickAudio = (index: number) => {
     if (hlsRef.current) hlsRef.current.audioTrack = index
@@ -544,6 +582,11 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
                 {languageLabel(track.lang ?? '', track.name, index)}
               </button>
             ))}
+          </div>
+          <div className="tvp-menu-col">
+            <h2>Sincronia</h2>
+            <button type="button" data-focus className="tvp-option" onClick={() => { realign(); setMenu(false) }}>Ressincronizar áudio</button>
+            <p className="tvp-hint tvp-menu-note">Use se a voz estiver adiantada ou atrasada em relação à imagem.</p>
           </div>
           <div className="tvp-menu-col">
             <h2>Legendas</h2>

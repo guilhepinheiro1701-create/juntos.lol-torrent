@@ -8,7 +8,10 @@ import { Details } from './Details'
 import { KEY, focusElement, focusFirst, isKey, move, rememberContent, throttleRepeat, type Direction } from './focus'
 import { MyListScreen, Search } from './Search'
 import { SettingsScreen } from './SettingsScreen'
-import { NoSourcesError, episodeName, startTitle, type StartStage } from './start'
+import { NoSourcesError, episodeName, prefetchSources, startTitle, type StartStage } from './start'
+import { meta as loadMeta } from './data'
+import { episodeLabel, isFinished, type RecentEntry } from '../recents'
+import type { TitlePick } from '../catalog/MetaDetails'
 import { TvPlayer } from './TvPlayer'
 import { Icon, Img, Spinner } from './ui'
 
@@ -26,6 +29,7 @@ interface Starting {
   subtitle?: string
   backdrop?: string
   stage: StartStage
+  info?: string
   abort: AbortController
 }
 
@@ -128,16 +132,18 @@ export function TvApp() {
 
   const open = useCallback((item: CatalogMeta) => push({ kind: 'details', item }), [push])
 
-  const play = useCallback((detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number) => {
+  const play = useCallback((detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number, preferred?: TitlePick) => {
     const abort = new AbortController()
     const subtitle = video ? `T${video.season}:E${video.episode}${video.name ? ` · ${video.name}` : ''}` : undefined
     const backdrop = detail.background || detail.poster
     setStarting({ title: detail.name, subtitle, backdrop, stage: 'search', abort })
-    startTitle(detail, video, abort.signal, (stage) => setStarting((now) => (now && now.abort === abort ? { ...now, stage } : now)), resumeAtMs)
+    startTitle(detail, video, abort.signal, (stage, info) => setStarting((now) => (now && now.abort === abort ? { ...now, stage, info } : now)), resumeAtMs, preferred)
       .then(({ roomId, badges }) => {
         if (abort.signal.aborted) return
         setStarting(null)
         const following = video ? nextEpisode(detail, video) : undefined
+        // O proximo episodio ja vai sendo buscado enquanto este toca.
+        if (following) window.setTimeout(() => prefetchSources(detail, following), 20_000)
         const next = following ? {
           label: `T${following.season}:E${following.episode}${following.name ? ` · ${following.name}` : ''}`,
           play: () => { popRef.current(); window.setTimeout(() => playRef.current(detail, following, 0), 50) },
@@ -152,6 +158,19 @@ export function TvApp() {
   }, [push, say])
   const playRef = useRef(play)
   playRef.current = play
+
+  /** "Continuar assistindo": direto para o player, na mesma versao e no mesmo ponto. */
+  const resume = useCallback((entry: RecentEntry) => {
+    const abort = new AbortController()
+    setStarting({ title: entry.name, subtitle: episodeLabel(entry) || undefined, backdrop: entry.background || entry.poster, stage: 'search', abort })
+    void loadMeta(entry.type, entry.catalogId).then((detail) => {
+      if (abort.signal.aborted) return
+      setStarting(null)
+      if (!detail) { push({ kind: 'details', item: { id: entry.catalogId, type: entry.type, name: entry.name, poster: entry.poster, background: entry.background, releaseInfo: '' } }); return }
+      const video = entry.season != null ? detail.videos.find((v) => v.season === entry.season && v.episode === entry.episode) : undefined
+      playRef.current(detail, video, isFinished(entry) ? 0 : entry.positionMs, entry.pick)
+    })
+  }, [push])
   const popRef = useRef(pop)
   popRef.current = pop
 
@@ -243,7 +262,7 @@ export function TvApp() {
         <main className="tv-main">
           {Array.from(visited).map((key) => (
             <div key={key} className="tv-section" ref={(el) => { sectionRefs.current[key] = el }} style={key === section ? undefined : { display: 'none' }}>
-              {key === 'home' ? <Browse rows={HOME_ROWS} personal active={key === section && baseOnTop} onOpen={open} /> : null}
+              {key === 'home' ? <Browse rows={HOME_ROWS} personal active={key === section && baseOnTop} onOpen={open} onResume={resume} /> : null}
               {key === 'movies' ? <Browse rows={MOVIE_ROWS} active={key === section && baseOnTop} onOpen={open} /> : null}
               {key === 'series' ? <Browse rows={SERIES_ROWS} active={key === section && baseOnTop} onOpen={open} /> : null}
               {key === 'search' ? <Search active={key === section && baseOnTop} onOpen={open} /> : null}
@@ -290,6 +309,7 @@ export function TvApp() {
             {starting.subtitle ? <p className="tv-starting-sub">{starting.subtitle}</p> : null}
             <Spinner />
             <p className="tv-starting-stage">{STAGES[starting.stage]}</p>
+            {starting.info ? <p className="tv-starting-info">{starting.info}</p> : null}
             <p className="tv-hint">Voltar cancela</p>
           </div>
         </div>
