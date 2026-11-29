@@ -48,6 +48,14 @@ export function SettingsScreen({ active }: { active: boolean }) {
           </div>
         </section>
         <section className="tv-setting">
+          <h2>Efeitos visuais</h2>
+          <p>Brilhos, vidro e fundo ambiente. Se a navegação ficar lenta na sua TV, use o modo leve.</p>
+          <div className="tv-setting-options" data-row>
+            <button type="button" data-focus className={`tv-chip${settings.effects === 'full' ? ' is-on' : ''}`} onClick={() => change({ effects: 'full' })}>Completos</button>
+            <button type="button" data-focus className={`tv-chip${settings.effects === 'lite' ? ' is-on' : ''}`} onClick={() => change({ effects: 'lite' })}>Leves</button>
+          </div>
+        </section>
+        <section className="tv-setting">
           <h2>Sobre</h2>
           <p>Conectado ao servidor em <b>{location.host}</b>. O PC com o servidor precisa estar ligado e na mesma rede da TV.</p>
           <div className="tv-setting-options" data-row>

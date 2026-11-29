@@ -474,3 +474,129 @@ h1, h2, p { margin: 0; }
 .tv-starting-info { margin-top: 14px; font-size: 24px; color: var(--muted); max-width: 1300px; }
 .tv-poster-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 6px; border-radius: 3px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
 .tv-poster-bar > span { display: block; height: 100%; background: var(--accent); }
+
+/* ======================================================================
+   Efeitos: luz ambiente, brilho no foco, vidro e hover.
+   Pensados para a GPU da TV: o desfoque grande e numa imagem minuscula
+   (w185) e estatica; o brilho e uma sombra que aparece de uma vez (so a
+   escala anima); o vidro fica em superficies pequenas. `html.tv-lite`
+   (Configuracoes > Efeitos visuais > Leves) desliga tudo isso.
+   ====================================================================== */
+:root { --glow: rgba(110, 150, 255, 0.55); --glass-bg: rgba(22, 25, 36, 0.55); }
+
+/* Luz ambiente: as cores do titulo tingindo a tela. */
+.tv-ambient {
+  position: absolute; top: -10%; left: -10%; width: 120%; height: 120%;
+  object-fit: cover; pointer-events: none;
+  filter: blur(80px) saturate(1.7);
+}
+.tv-ambient.tv-img.is-in { opacity: 0.42; }
+.tv-ambient.tv-img-missing { display: none; }
+.tv-hero-shade {
+  background:
+    linear-gradient(90deg, rgba(7, 8, 12, 0.92) 16%, rgba(7, 8, 12, 0.72) 34%, rgba(7, 8, 12, 0.15) 62%, rgba(7, 8, 12, 0) 80%),
+    linear-gradient(0deg, rgba(7, 8, 12, 0.96) 24%, rgba(7, 8, 12, 0.55) 44%, rgba(7, 8, 12, 0) 70%);
+}
+.tv-details-shade {
+  background:
+    linear-gradient(90deg, rgba(7, 8, 12, 0.93) 14%, rgba(7, 8, 12, 0.8) 32%, rgba(7, 8, 12, 0.3) 60%, rgba(7, 8, 12, 0.08) 80%),
+    linear-gradient(0deg, rgba(7, 8, 12, 0.95) 14%, rgba(7, 8, 12, 0) 55%);
+}
+.tv-hero-title, .tv-details-title { text-shadow: 0 4px 30px rgba(0, 0, 0, 0.55); }
+.tv-hero-logo, .tv-details-logo { filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.55)); }
+
+/* Foco com mola e brilho. */
+.tv-card, .tv-btn, .tv-chip, .tv-key, .tvp-ctl, .tv-nav-item {
+  transition-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+.tv-card:focus { transform: scale(1.09); }
+.tv-poster:focus,
+.tv-wide:focus,
+.tv-top10:focus .tv-top10-poster,
+.tv-episode:focus .tv-episode-thumb {
+  box-shadow: 0 0 0 4px #fff, 0 0 36px 8px var(--glow);
+}
+.tv-top10:focus .tv-top10-rank { -webkit-text-stroke-color: #fff; text-shadow: 0 0 30px var(--glow); }
+
+/* Reflexo que atravessa o cartao ao focar (so transform: barato). */
+.tv-poster::before, .tv-wide::before, .tv-top10-poster::before, .tv-episode-thumb::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 50%; z-index: 3; pointer-events: none;
+  background: linear-gradient(105deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.28) 50%, rgba(255, 255, 255, 0) 100%);
+  transform: translate3d(0, 0, 0) skewX(-12deg); opacity: 0;
+}
+.tv-poster:focus::before, .tv-wide:focus::before,
+.tv-top10:focus .tv-top10-poster::before, .tv-episode:focus .tv-episode-thumb::before {
+  animation: tv-sheen 750ms ease-out 80ms 1 both;
+}
+@keyframes tv-sheen {
+  from { opacity: 1; transform: translate3d(0, 0, 0) skewX(-12deg); }
+  to { opacity: 0.2; transform: translate3d(420%, 0, 0) skewX(-12deg); }
+}
+
+.tv-btn.is-primary:focus, .tv-btn:focus { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9), 0 0 42px 6px rgba(255, 255, 255, 0.28); }
+.tv-chip:focus, .tv-key:focus, .tvp-ctl:focus, .tvp-option:focus { box-shadow: 0 0 30px 4px rgba(255, 255, 255, 0.25); }
+.tv-nav-item:focus { box-shadow: 0 0 34px 4px rgba(255, 255, 255, 0.22); }
+.tv-nav-item.is-on .tv-icon { filter: drop-shadow(0 0 10px var(--glow)); }
+.tv-row:focus-within .tv-row-title { color: #fff; text-shadow: 0 0 24px rgba(110, 150, 255, 0.35); }
+.tvp-bar-row.is-active .tvp-bar-fill { box-shadow: 0 0 18px rgba(79, 140, 255, 0.8); }
+.tvp-bar-row.is-active .tvp-bar-knob { box-shadow: 0 0 22px 4px rgba(255, 255, 255, 0.55); }
+.tv-spinner { box-shadow: 0 0 40px rgba(110, 150, 255, 0.25); }
+
+/* Vidro (desfoca o que esta atras) em superficies pequenas. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html:not(.tv-lite) .tv-btn:not(.is-primary):not(:focus),
+  html:not(.tv-lite) .tv-chip:not(:focus),
+  html:not(.tv-lite) .tvp-ctl:not(:focus),
+  html:not(.tv-lite) .tvp-badges span {
+    background: rgba(255, 255, 255, 0.1);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
+  }
+  html:not(.tv-lite) .tv-toast,
+  html:not(.tv-lite) .tv-confirm,
+  html:not(.tv-lite) .tvp-next,
+  html:not(.tv-lite) .tvp-bubble {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    backdrop-filter: blur(24px) saturate(1.6);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  html:not(.tv-lite) .tvp-menu {
+    background: linear-gradient(270deg, rgba(14, 16, 24, 0.78) 72%, rgba(14, 16, 24, 0));
+    -webkit-backdrop-filter: blur(26px) saturate(1.4);
+    backdrop-filter: blur(26px) saturate(1.4);
+  }
+  html:not(.tv-lite) .tv-nav:focus-within::after {
+    -webkit-backdrop-filter: blur(22px) saturate(1.3);
+    backdrop-filter: blur(22px) saturate(1.3);
+    background: linear-gradient(90deg, rgba(7, 8, 12, 0.88) 0%, rgba(7, 8, 12, 0.72) 55%, rgba(7, 8, 12, 0) 100%);
+  }
+}
+
+/* Mouse / ponteiro: cursor de volta, hover com o mesmo visual do foco. */
+html.tv-pointer, html.tv-pointer body { cursor: default; }
+html.tv-pointer button { cursor: pointer; }
+@media (hover: hover) {
+  html.tv-pointer .tv-card:hover { transform: scale(1.06); }
+  html.tv-pointer .tv-btn:hover, html.tv-pointer .tv-chip:hover, html.tv-pointer .tvp-ctl:hover { background: rgba(255, 255, 255, 0.24); }
+}
+
+/* Modo leve: sem luz ambiente, sem brilho difuso, sem reflexo, sem vidro. */
+html.tv-lite .tv-ambient { display: none; }
+html.tv-lite .tv-poster:focus, html.tv-lite .tv-wide:focus,
+html.tv-lite .tv-top10:focus .tv-top10-poster, html.tv-lite .tv-episode:focus .tv-episode-thumb { box-shadow: 0 0 0 4px #fff; }
+html.tv-lite .tv-btn:focus, html.tv-lite .tv-chip:focus, html.tv-lite .tv-key:focus, html.tv-lite .tvp-ctl:focus,
+html.tv-lite .tvp-option:focus, html.tv-lite .tv-nav-item:focus { box-shadow: none; }
+html.tv-lite .tv-poster::before, html.tv-lite .tv-wide::before, html.tv-lite .tv-top10-poster::before, html.tv-lite .tv-episode-thumb::before { display: none; }
+html.tv-lite .tv-row:focus-within .tv-row-title, html.tv-lite .tv-top10:focus .tv-top10-rank { text-shadow: none; }
+/* Espaco para o brilho do foco nao ser cortado pela faixa da fileira. */
+.tv-row-clip { padding-top: 34px; padding-bottom: 40px; margin-top: -12px; margin-bottom: -14px; }
+/* Bordas que se dissolvem (a luz ambiente deixava ver onde a arte acabava). */
+.tv-hero-art, .tv-details-art {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 22%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 22%);
+}
+.tv-nav::after {
+  -webkit-mask-image: linear-gradient(90deg, #000 55%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 55%, transparent 100%);
+}

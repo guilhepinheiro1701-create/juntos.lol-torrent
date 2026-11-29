@@ -8,7 +8,7 @@ import { prefetchSources } from './start'
 import { meta as loadMeta } from './data'
 import { focusElement, focusFirst } from './focus'
 import { Icon, Img, Row, Spinner } from './ui'
-import { remainingLabel, sized } from './media'
+import { ambientOf, remainingLabel, sized } from './media'
 
 export interface DetailsProps {
   item: CatalogMeta
@@ -107,6 +107,7 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
 
   return (
     <div className="tv-details" ref={rootRef}>
+      <Img key={`amb-${art}`} src={ambientOf(detail ?? item)} className="tv-ambient" eager />
       <Img key={art} src={art} className="tv-details-art" eager />
       <div className="tv-details-shade" />
       <div className="tv-details-scroll" data-scroll="260">

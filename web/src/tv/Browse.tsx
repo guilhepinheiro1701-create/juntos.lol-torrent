@@ -5,7 +5,7 @@ import { episodeLabel, isFinished, readRecents, subscribeRecents, type RecentEnt
 import { catalog, meta as loadMeta, type RowDef } from './data'
 import { focusFirst } from './focus'
 import { Icon, Img, PosterCard, Row, Top10Card } from './ui'
-import { hero, remainingLabel, sized } from './media'
+import { ambientOf as ambient, hero, remainingLabel, sized } from './media'
 
 export interface BrowseProps {
   rows: RowDef[]
@@ -69,6 +69,8 @@ function Hero() {
   const text = detail?.description || shown.description || ''
   return (
     <div className="tv-hero">
+      {/* Luz ambiente: a mesma arte, pequena e desfocada, tingindo a tela toda. */}
+      <Img key={`amb-${art}`} src={ambient(shown)} className="tv-ambient" eager />
       <Img key={art} src={art} className="tv-hero-art" eager />
       <div className="tv-hero-shade" />
       <div className="tv-hero-info" key={shown.id}>

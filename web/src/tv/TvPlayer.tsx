@@ -169,6 +169,12 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
         enableWorker: true,
         startFragPrefetch: true,
         nudgeMaxRetry: 10,
+        // Uma qualidade so: medir banda antes de comecar e tempo perdido.
+        testBandwidth: false,
+        // Buracos pequenos entre trechos (comuns em video copiado) sao
+        // pulados em vez de travar; o vigia de travada reage mais cedo.
+        maxBufferHole: 0.5,
+        highBufferWatchdogPeriod: 3,
         // O audio ja nasce na faixa certa. Trocar de faixa depois que o
         // video comecou era o que dessincronizava o audio na TV: o buffer de
         // audio e esvaziado e recarregado por cima do video ja tocando.

@@ -99,6 +99,32 @@ export function TvApp() {
 
   useEffect(registerRemoteKeys, [])
 
+  // Mouse (o ponteiro de alguns controles Samsung, ou testando no PC): o
+  // cursor aparece, passar por cima foca, clicar abre. Qualquer tecla esconde.
+  useEffect(() => {
+    const root = document.documentElement
+    let lastMove = 0
+    const onMove = (event: MouseEvent) => {
+      if (event.movementX === 0 && event.movementY === 0) return
+      lastMove = Date.now()
+      root.classList.add('tv-pointer')
+    }
+    const onOver = (event: MouseEvent) => {
+      if (Date.now() - lastMove > 400) return
+      const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-focus]')
+      if (target && target !== document.activeElement && document.querySelector('[data-layer-top]')?.contains(target)) focusElement(target, false)
+    }
+    const onKey = () => root.classList.remove('tv-pointer')
+    window.addEventListener('mousemove', onMove, { passive: true })
+    window.addEventListener('mouseover', onOver, { passive: true })
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseover', onOver)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [])
+
 
   const say = useCallback((message: string) => {
     setToast(message)

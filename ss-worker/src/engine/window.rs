@@ -5,7 +5,10 @@
 //! of bandwidth and disk for a 4K release nobody will watch to the end. These
 //! turn a set of read cursors into the piece set worth holding.
 
-pub const AHEAD: u64 = 256 * 1024 * 1024;
+// 384 MB: ~50s de um 4K a 60 Mbit/s baixando adiantado (256 dava ~35s, e
+// uma queda de velocidade do enxame virava travada). Mais que isso passa de
+// 1 GB de reserva de disco por arquivo (ver o teste do footprint).
+pub const AHEAD: u64 = 384 * 1024 * 1024;
 pub const STARTUP_AHEAD: u64 = 32 * 1024 * 1024;
 pub const STARTUP: std::time::Duration = std::time::Duration::from_secs(3);
 pub const SCAN_AHEAD: u64 = 32 * 1024 * 1024;

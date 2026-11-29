@@ -138,7 +138,9 @@ const BITMAP_SUBTITLE_CODECS: &[&str] = &["hdmv_pgs_subtitle", "dvd_subtitle", "
 const MAX_AUDIO_CHANNELS: u32 = 8;
 
 fn aac_bitrate(channels: u32) -> u32 {
-    if channels <= 2 { 160_000 } else { 384_000 }
+    // Estereo 192k e 5.1/7.1 448k: o encoder AAC nativo do ffmpeg so fica
+    // transparente com folga (160k deixava os agudos chiarem em cena barulhenta).
+    if channels <= 2 { 192_000 } else { 448_000 }
 }
 
 fn audio_action(codec: &str, channels: u32) -> anyhow::Result<AudioAction> {
@@ -425,7 +427,10 @@ pub fn ffmpeg_args(
                 if seek.audio_delay_ms > 0 {
                     filter.push_str(&format!("adelay=delays={}:all=1,", seek.audio_delay_ms));
                 }
-                filter.push_str("aformat=channel_layouts=7.1|5.1|stereo|mono");
+                // async: buracos nos carimbos de tempo da origem viram silencio
+                // (ou corte) em vez de o encoder emendar o audio e ir saindo de
+                // sincronia ao longo do filme.
+                filter.push_str("aresample=async=1:min_hard_comp=0.1,aformat=channel_layouts=7.1|5.1|stereo|mono");
                 args.extend([
                     format!("-c:a:{out_index}"),
                     "aac".into(),
@@ -447,6 +452,10 @@ pub fn ffmpeg_args(
         "hls".into(),
         "-hls_time".into(),
         "4".into(),
+        // Os primeiros trechos mais curtos: o player comeca com menos video
+        // pronto (vale onde a origem tem quadros-chave frequentes).
+        "-hls_init_time".into(),
+        "2".into(),
         "-hls_playlist_type".into(),
         "event".into(),
         "-hls_segment_type".into(),
@@ -499,7 +508,7 @@ mod tests {
         assert_eq!(plan.duration_ms, 634_500);
         assert_eq!(plan.audios.len(), 2);
         assert_eq!(plan.audios[0].action, AudioAction::Copy);
-        assert_eq!(plan.audios[1].action, AudioAction::ConvertAac { bitrate: 384_000 });
+        assert_eq!(plan.audios[1].action, AudioAction::ConvertAac { bitrate: 448_000 });
     }
 
     #[test]
@@ -555,7 +564,7 @@ mod tests {
         assert!(joined.ends_with("r2_client_stream_%v.m3u8"));
         assert!(joined.contains("v:0,agroup:aud a:0,agroup:aud,language:eng,default:yes a:1,agroup:aud,language:por"));
         assert!(joined.contains("-c:a:0 copy"));
-        assert!(joined.contains("-c:a:1 aac -b:a:1 384000"));
+        assert!(joined.contains("-c:a:1 aac -b:a:1 448000"));
     }
 
     #[test]
@@ -621,7 +630,7 @@ mod tests {
         assert_eq!(seek, RunSeek { video_seek: None, audio_seek: None, audio_delay_ms: 125 });
         let plan = plan_streams(PROBE).unwrap();
         let joined = ffmpeg_args(&["http://x/in".to_string()], "http://x/out", "", &plan, &seek, None).join(" ");
-        assert!(joined.contains("adelay=delays=125:all=1,aformat="));
+        assert!(joined.contains("adelay=delays=125:all=1,aresample=async=1:min_hard_comp=0.1,aformat="));
         assert!(!joined.contains("-ss"));
     }
 

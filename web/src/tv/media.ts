@@ -39,3 +39,8 @@ export const hero = {
   },
 }
 
+
+/** A arte pequena (barata de desfocar) que tinge o fundo com as cores do titulo. */
+export function ambientOf(meta: Pick<CatalogMeta, 'background' | 'poster'>): string | undefined {
+  return sized(meta.background, 'w185') || sized(meta.poster, 'w185')
+}
