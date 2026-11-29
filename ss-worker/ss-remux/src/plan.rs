@@ -295,15 +295,86 @@ pub fn region_prefix(region: u64) -> String {
     if region == 0 { String::new() } else { format!("r{region}_") }
 }
 
+/// Where a run starts, worked out so audio and video leave in step.
+///
+/// Every HLS variant (the video, each audio) is its own fMP4 muxer, and each
+/// one zeroes its own first timestamp. What tells a player that the video's
+/// first picture comes D seconds after its first decode (B-frames) is an edit
+/// list, and players on Media Source Extensions - every browser, the TV -
+/// ignore edit lists. So the alignment has to be in the samples themselves:
+/// the audio must begin at the content time the video's first decode stands
+/// for, which is the keyframe K minus D.
+///
+/// The video is copied, so it can only begin at a keyframe; `video_seek` sits a
+/// little past K because ffmpeg backs a seek off by 3/23 s when the video has
+/// B-frames, and from exactly K that lands on the keyframe BEFORE - a region
+/// that started seconds early in picture and on time in sound.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RunSeek {
+    /// `-ss` for the video input; None from the very start.
+    pub video_seek: Option<f64>,
+    /// `-ss` for the audio input(s); None from the very start.
+    pub audio_seek: Option<f64>,
+    /// Silence put in front of the audio when K - D is before zero.
+    pub audio_delay_ms: u64,
+}
+
+/// ffmpeg backs a seek off by 3/23 s when the video has B-frames.
+pub const SEEK_MARGIN_S: f64 = 0.25;
+
+impl RunSeek {
+    /// `keyframe` is K (0 from the start); `video_delay` is D in seconds.
+    pub fn new(keyframe: f64, video_delay: f64) -> Self {
+        let video_seek = (keyframe > 0.0).then(|| keyframe + SEEK_MARGIN_S);
+        let audio_start = keyframe - video_delay.max(0.0);
+        if audio_start > 0.0 {
+            RunSeek { video_seek, audio_seek: Some(audio_start), audio_delay_ms: 0 }
+        } else {
+            RunSeek { video_seek, audio_seek: None, audio_delay_ms: ((-audio_start) * 1000.0).round() as u64 }
+        }
+    }
+
+    /// The audio is cut or shifted, which a copied stream cannot do precisely.
+    fn reshapes_audio(&self) -> bool {
+        self.audio_seek.is_some() || self.audio_delay_ms > 0
+    }
+}
+
+/// The decode-to-presentation delay of the video (D, seconds), read from an
+/// ffmpeg `framecrc` of the first copied packets: pts minus dts of the first.
+pub fn video_delay_from_framecrc(output: &str) -> Option<f64> {
+    let mut timebase: Option<f64> = None;
+    for line in output.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("#tb 0:") {
+            let mut parts = rest.trim().split('/');
+            let num: f64 = parts.next()?.trim().parse().ok()?;
+            let den: f64 = parts.next()?.trim().parse().ok()?;
+            if den > 0.0 { timebase = Some(num / den); }
+            continue;
+        }
+        if line.starts_with('#') || line.is_empty() { continue; }
+        let fields: Vec<&str> = line.split(',').map(|f| f.trim()).collect();
+        if fields.len() < 3 || fields[0] != "0" { continue; }
+        let dts: f64 = fields[1].parse().ok()?;
+        let pts: f64 = fields[2].parse().ok()?;
+        let delay = (pts - dts) * timebase?;
+        return Some(delay.clamp(0.0, 2.0));
+    }
+    None
+}
+
 /// FFmpeg argv for one run: video copied, audio per the matrix, HLS fMP4 in
 /// 4-second target segments, every output PUT to the loopback sink. The
-/// first input carries the video; the seek applies to every input.
+/// first input carries the video; the audio is read through inputs of its
+/// own (the same container opened again, when it is embedded), each with the
+/// seek that keeps it in step with the video (see `RunSeek`).
 pub fn ffmpeg_args(
     inputs: &[String],
     sink_base: &str,
     prefix: &str,
     plan: &SourcePlan,
-    start_seconds: f64,
+    seek: &RunSeek,
     end_seconds: Option<f64>,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
@@ -314,14 +385,26 @@ pub fn ffmpeg_args(
         "-progress".into(),
         "pipe:1".into(),
     ];
-    if start_seconds > 0.0 {
-        args.extend(["-ss".into(), format!("{start_seconds:.3}")]);
+    let add_input = |args: &mut Vec<String>, url: &str, at: Option<f64>| {
+        if let Some(at) = at {
+            args.extend(["-ss".into(), format!("{at:.3}")]);
+        }
+        if let Some(end) = end_seconds {
+            args.extend(["-to".into(), format!("{end:.3}")]);
+        }
+        args.extend(["-protocol_whitelist".into(), "http,tcp".into(), "-i".into(), url.to_string()]);
+    };
+    add_input(&mut args, &inputs[0], seek.video_seek);
+    // Uma entrada de audio por arquivo de origem, na ordem em que aparecem.
+    let mut audio_inputs: Vec<usize> = Vec::new();
+    for audio in &plan.audios {
+        if !audio_inputs.contains(&audio.input_file) {
+            audio_inputs.push(audio.input_file);
+        }
     }
-    if let Some(end) = end_seconds {
-        args.extend(["-to".into(), format!("{end:.3}")]);
-    }
-    for input in inputs {
-        args.extend(["-protocol_whitelist".into(), "http,tcp".into(), "-i".into(), input.clone()]);
+    for file in &audio_inputs {
+        let url = inputs.get(*file).unwrap_or(&inputs[0]);
+        add_input(&mut args, url, seek.audio_seek);
     }
     args.extend(["-map".into(), "0:v:0".into(), "-c:v".into(), "copy".into()]);
     if plan.video_codec == "hevc" {
@@ -329,17 +412,29 @@ pub fn ffmpeg_args(
     }
     let mut var_map = vec!["v:0,agroup:aud".to_string()];
     for (out_index, audio) in plan.audios.iter().enumerate() {
-        args.extend(["-map".into(), format!("{}:a:{}", audio.input_file, audio.input_index)]);
-        match &audio.action {
+        let input = 1 + audio_inputs.iter().position(|f| *f == audio.input_file).unwrap_or(0);
+        args.extend(["-map".into(), format!("{}:a:{}", input, audio.input_index)]);
+        let action = match (&audio.action, seek.reshapes_audio()) {
+            (AudioAction::Copy, true) => AudioAction::ConvertAac { bitrate: aac_bitrate(audio.channels) },
+            (action, _) => action.clone(),
+        };
+        match action {
             AudioAction::Copy => args.extend([format!("-c:a:{out_index}"), "copy".into()]),
-            AudioAction::ConvertAac { bitrate } => args.extend([
-                format!("-c:a:{out_index}"),
-                "aac".into(),
-                format!("-b:a:{out_index}"),
-                bitrate.to_string(),
-                format!("-filter:a:{out_index}"),
-                "aformat=channel_layouts=7.1|5.1|stereo|mono".into(),
-            ]),
+            AudioAction::ConvertAac { bitrate } => {
+                let mut filter = String::new();
+                if seek.audio_delay_ms > 0 {
+                    filter.push_str(&format!("adelay=delays={}:all=1,", seek.audio_delay_ms));
+                }
+                filter.push_str("aformat=channel_layouts=7.1|5.1|stereo|mono");
+                args.extend([
+                    format!("-c:a:{out_index}"),
+                    "aac".into(),
+                    format!("-b:a:{out_index}"),
+                    bitrate.to_string(),
+                    format!("-filter:a:{out_index}"),
+                    filter,
+                ]);
+            }
         }
         var_map.push(format!(
             "a:{out_index},agroup:aud,language:{}{}",
@@ -452,9 +547,8 @@ mod tests {
     #[test]
     fn args_name_objects_inside_the_server_grammar() {
         let plan = plan_streams(PROBE).unwrap();
-        let args = ffmpeg_args(&["http://127.0.0.1:9/in/c".to_string()], "http://127.0.0.1:9/out/c", "r2_", &plan, 61.0, None);
+        let args = ffmpeg_args(&["http://127.0.0.1:9/in/c".to_string()], "http://127.0.0.1:9/out/c", "r2_", &plan, &RunSeek::default(), None);
         let joined = args.join(" ");
-        assert!(joined.contains("-ss 61.000"));
         assert!(joined.contains("r2_cs_%v_%d.m4s"));
         assert!(joined.contains("r2_cinit_%v.mp4"));
         assert!(joined.contains("r2_master.m3u8"));
@@ -493,13 +587,58 @@ mod tests {
         plan.audios[1].input_file = 2;
         plan.audios[1].input_index = 0;
         let inputs: Vec<String> = ["v", "a1", "a2"].iter().map(|s| format!("http://127.0.0.1:9/in/{s}")).collect();
-        let args = ffmpeg_args(&inputs, "http://127.0.0.1:9/out/c", "", &plan, 0.0, None);
+        let args = ffmpeg_args(&inputs, "http://127.0.0.1:9/out/c", "", &plan, &RunSeek::default(), None);
         let joined = args.join(" ");
         assert_eq!(joined.matches(" -i ").count(), 3);
         assert!(joined.contains("-map 0:v:0"));
         assert!(joined.contains("-map 1:a:0"));
         assert!(joined.contains("-map 2:a:0"));
         assert!(!joined.contains("-ss"));
+    }
+
+    #[test]
+    fn a_region_seeks_video_past_the_keyframe_and_audio_to_k_minus_d() {
+        let plan = plan_streams(PROBE).unwrap();
+        let seek = RunSeek::new(30.03, 0.083);
+        assert_eq!(seek.video_seek, Some(30.03 + SEEK_MARGIN_S));
+        assert!((seek.audio_seek.unwrap() - 29.947).abs() < 1e-9);
+        let args = ffmpeg_args(&["http://127.0.0.1:9/in/c".to_string()], "http://127.0.0.1:9/out/c", "r2_", &plan, &seek, None);
+        let joined = args.join(" ");
+        // O mesmo arquivo aberto duas vezes: video no quadro-chave, audio em K-D.
+        assert!(joined.contains("-ss 30.280 -protocol_whitelist http,tcp -i http://127.0.0.1:9/in/c"));
+        assert!(joined.contains("-ss 29.947 -protocol_whitelist http,tcp -i http://127.0.0.1:9/in/c"));
+        assert!(joined.contains("-map 0:v:0"));
+        assert!(joined.contains("-map 1:a:0"));
+        assert!(joined.contains("-map 1:a:1"));
+        // Cortado, o audio que era copiado passa a ser convertido (copia nao corta no ponto).
+        assert!(!joined.contains("-c:a:0 copy"));
+        assert!(joined.contains("-c:a:0 aac"));
+    }
+
+    #[test]
+    fn from_the_start_the_audio_waits_for_the_first_picture() {
+        let seek = RunSeek::new(0.0, 0.125);
+        assert_eq!(seek, RunSeek { video_seek: None, audio_seek: None, audio_delay_ms: 125 });
+        let plan = plan_streams(PROBE).unwrap();
+        let joined = ffmpeg_args(&["http://x/in".to_string()], "http://x/out", "", &plan, &seek, None).join(" ");
+        assert!(joined.contains("adelay=delays=125:all=1,aformat="));
+        assert!(!joined.contains("-ss"));
+    }
+
+    #[test]
+    fn no_b_frames_no_reshaping() {
+        let seek = RunSeek::new(0.0, 0.0);
+        let plan = plan_streams(PROBE).unwrap();
+        let joined = ffmpeg_args(&["http://x/in".to_string()], "http://x/out", "", &plan, &seek, None).join(" ");
+        assert!(joined.contains("-c:a:0 copy"));
+        assert!(!joined.contains("adelay"));
+    }
+
+    #[test]
+    fn video_delay_reads_framecrc() {
+        let out = "#tb 0: 1/1000\n#media_type 0: video\n0,     -10088,     -10005,       41,       97, 0x3cb41ee0\n";
+        assert!((video_delay_from_framecrc(out).unwrap() - 0.083).abs() < 1e-9);
+        assert_eq!(video_delay_from_framecrc(""), None);
     }
 
     #[test]
@@ -524,5 +663,21 @@ mod chapter_tests {
             Chapter { start_ms: 0, end_ms: 10_500, title: "Intro".into() },
             Chapter { start_ms: 10_500, end_ms: 99_000, title: "3".into() },
         ]);
+    }
+}
+
+#[cfg(test)]
+mod print_args {
+    /// Imprime o argv de uma regiao para conferir com o ffmpeg de verdade
+    /// (`cargo test print_region_args -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn print_region_args() {
+        let probe = r#"{"streams":[{"codec_type":"video","codec_name":"h264"},{"codec_type":"audio","codec_name":"ac3","channels":2,"tags":{"language":"por"}}],"format":{"duration":"60"}}"#;
+        let plan = super::plan_streams(probe).unwrap();
+        for (k, d) in [(0.0, 0.083), (30.03, 0.083)] {
+            let seek = super::RunSeek::new(k, d);
+            println!("ARGS {}", super::ffmpeg_args(&["SRC".into()], "OUT", "", &plan, &seek, None).join(" "));
+        }
     }
 }

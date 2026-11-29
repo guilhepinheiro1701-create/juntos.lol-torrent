@@ -359,6 +359,27 @@ impl Remux {
                 offset_ms = spec.start_ms;
             }
         }
+        // D, o atraso de apresentacao do video (quadros B): lido dos primeiros
+        // pacotes copiados a partir do mesmo ponto em que o video vai comecar.
+        let probe_seek = plan::RunSeek::new(start_seconds, 0.0);
+        let mut delay_args: Vec<String> = vec!["-nostdin".into(), "-v".into(), "error".into()];
+        if let Some(at) = probe_seek.video_seek {
+            delay_args.extend(["-ss".into(), format!("{at:.3}")]);
+        }
+        delay_args.extend(
+            ["-protocol_whitelist", "http,tcp", "-i", &probe_url, "-map", "0:v:0", "-c", "copy", "-frames:v", "32", "-f", "framecrc", "-"]
+                .iter()
+                .map(|s| s.to_string()),
+        );
+        let video_delay = match process::run_capture(&self.cfg.ffmpeg_path, &delay_args, Duration::from_secs(90)).await {
+            Ok(output) => plan::video_delay_from_framecrc(&output).unwrap_or(0.0),
+            Err(e) => {
+                tracing::warn!(run = %spec.run_id, error = %e, "video delay probe failed; audio may lead by the B-frame delay");
+                0.0
+            }
+        };
+        let seek = plan::RunSeek::new(start_seconds, video_delay);
+        tracing::info!(run = %spec.run_id, keyframe = start_seconds, video_delay, ?seek, "run start aligned");
         bridge.revoke(&probe_cap, "");
 
         let mut input_urls = Vec::new();
@@ -455,7 +476,7 @@ impl Remux {
 
         let prefix = plan::region_prefix(spec.region);
         let end_seconds = (spec.end_ms > 0).then(|| spec.end_ms as f64 / 1000.0);
-        let args = plan::ffmpeg_args(&input_urls, &output_base, &prefix, &source, start_seconds, end_seconds);
+        let args = plan::ffmpeg_args(&input_urls, &output_base, &prefix, &source, &seek, end_seconds);
 
         let cleanup = |bridge: &Bridge| {
             for cap in &input_caps {
