@@ -1,3 +1,5 @@
+import '../randomUUID'
+
 /**
  * O que o codigo compartilhado com o site usa e o Chromium 76 (TV Samsung
  * 2021) nao tem. Sintaxe nova o build ja rebaixa; isto e a parte de API.
@@ -38,15 +40,6 @@ define(Promise, 'any', <T>(values: Iterable<T | PromiseLike<T>>) => new Promise<
 }))
 if (typeof globalThis.structuredClone !== 'function') {
   ;(globalThis as { structuredClone?: unknown }).structuredClone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
-}
-if (typeof crypto !== 'undefined' && typeof crypto.randomUUID !== 'function') {
-  define(crypto, 'randomUUID', () => {
-    const bytes = crypto.getRandomValues(new Uint8Array(16))
-    bytes[6] = (bytes[6] & 0x0f) | 0x40
-    bytes[8] = (bytes[8] & 0x3f) | 0x80
-    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-  })
 }
 if (typeof AbortSignal !== 'undefined') {
   define(AbortSignal, 'timeout', (ms: number) => {

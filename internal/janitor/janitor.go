@@ -27,6 +27,9 @@ const (
 	// How long a freshly created room is presumed to be preparing rather than
 	// abandoned, so a slow source is not swept out from under itself.
 	preparingGrace = 10 * time.Minute
+	// An open room reports every 10 seconds, but browsers slow the timers of a
+	// background tab down to about one a minute.
+	openWithin = 90 * time.Second
 )
 
 // Keeper sweeps abandoned rooms. The zero value is not usable; build one with
@@ -81,6 +84,24 @@ func (k *Keeper) SeenAt(roomID string) time.Time {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.seen[roomID]
+}
+
+// OpenRooms is how many rooms are open on some screen right now, playing or
+// paused.
+func (k *Keeper) OpenRooms() int {
+	return k.openRoomsAt(time.Now())
+}
+
+func (k *Keeper) openRoomsAt(now time.Time) int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	open := 0
+	for _, at := range k.seen {
+		if now.Sub(at) < openWithin {
+			open++
+		}
+	}
+	return open
 }
 
 // watched reports whether the room was seen recently enough to leave alone.

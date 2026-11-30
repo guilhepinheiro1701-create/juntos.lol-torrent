@@ -26,6 +26,22 @@ func newKeeper(t *testing.T) (*Keeper, *room.Store) {
 	return New(store, config.Config{DataDir: t.TempDir(), RoomIdleSeconds: 1200}, nil), store
 }
 
+func TestOpenRoomsCountsOnlyRoomsSeenRecentlyAndNotLeft(t *testing.T) {
+	keeper, _ := newKeeper(t)
+	require.Zero(t, keeper.OpenRooms())
+
+	keeper.Seen("A")
+	keeper.Seen("B")
+	keeper.Seen("A")
+	require.Equal(t, 2, keeper.OpenRooms())
+
+	keeper.Left("B")
+	require.Equal(t, 1, keeper.OpenRooms())
+
+	require.Equal(t, 1, keeper.openRoomsAt(keeper.SeenAt("A").Add(openWithin-time.Second)))
+	require.Zero(t, keeper.openRoomsAt(keeper.SeenAt("A").Add(openWithin)))
+}
+
 func TestUnfinishedWorkProtectsAPreparingRoom(t *testing.T) {
 	now := time.Now()
 	r := &room.Room{Status: "uploading", CreatedAt: now.Add(-2 * time.Minute)}

@@ -21,13 +21,15 @@ var infohashRe = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 
 // TorrentAccess is everything the torrent routes hang off. A nil Remux keeps the
 // remux route answering remux_unavailable; Authorizer proves a memberId+capability
-// pair names a connected member.
+// pair names a connected member. OpenRooms, when set, is how many rooms are open
+// on some screen: leases cannot tell, as they end once a worker takes a film over.
 type TorrentAccess struct {
 	Sessions   *Sessions
 	Quota      *Quota
 	Service    *worker.Service
 	Remux      *worker.RemuxOrchestrator
 	Authorizer func(roomID, memberID, capability string) bool
+	OpenRooms  func() int
 }
 
 // RegisterTorrentRoutes mounts /api/torrents. Capacity and fleet are public; the
@@ -50,7 +52,11 @@ func RegisterTorrentRoutes(rg *gin.RouterGroup, cfg config.Config, access Torren
 		if fleet == nil {
 			fleet = []worker.FleetMember{}
 		}
-		c.JSON(http.StatusOK, gin.H{"capacity": access.Service.Capacity(), "workers": fleet})
+		body := gin.H{"capacity": access.Service.Capacity(), "workers": fleet}
+		if access.OpenRooms != nil {
+			body["openRooms"] = access.OpenRooms()
+		}
+		c.JSON(http.StatusOK, body)
 	})
 	group := rg.Group("/torrents")
 	if access.Sessions != nil {

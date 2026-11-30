@@ -27,6 +27,22 @@ func TestTorrentRoutesWithoutService(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, w.Code)
 }
 
+func TestFleetReportsOpenRoomsOnlyWhenKnown(t *testing.T) {
+	fleet := func(access TorrentAccess) map[string]any {
+		r := gin.New()
+		RegisterTorrentRoutes(r.Group("/api"), config.Config{}, access)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/fleet", nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		return body
+	}
+	require.NotContains(t, fleet(TorrentAccess{Service: &worker.Service{}}), "openRooms")
+	require.EqualValues(t, 2, fleet(TorrentAccess{Service: &worker.Service{},
+		OpenRooms: func() int { return 2 }})["openRooms"])
+}
+
 func TestTorrentRoutesWithoutWorkers(t *testing.T) {
 	mr, rdb := newRedis(t)
 	_ = mr

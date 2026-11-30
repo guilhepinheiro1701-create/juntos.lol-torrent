@@ -149,7 +149,7 @@ func main() {
 				torrents.LeaveRoom(roomID)
 			}}),
 		httpapi.WithTorrents(httpapi.TorrentAccess{Sessions: sessions, Quota: quota, Service: torrents,
-			Remux: remuxOrch}, workerHub.HandleLink),
+			Remux: remuxOrch, OpenRooms: keeper.OpenRooms}, workerHub.HandleLink),
 		httpapi.WithPluginFetch(sessions, quota),
 	)
 
