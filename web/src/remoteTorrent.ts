@@ -8,6 +8,7 @@
  */
 import { ownerTokenFor } from './upload'
 import { isSubtitleFileName } from './subtitleFormats'
+import type { PlaybackReport } from './tv/playbackStats'
 import type { TorrentSession, TorrentSideFile, TorrentStats, TorrentVideoFile, WorkerGrant } from './torrent'
 
 const VIDEO_EXTENSION = /\.(mkv|mp4|m4v|webm|avi|mov|ogv|ts|m2ts)$/i
@@ -572,14 +573,14 @@ export async function openRemoteTorrent(
  * both, and nothing else does now. A refusal is not worth surfacing: it costs
  * the viewer nothing that they can act on, and the next report retries.
  */
-export async function reportPosition(roomId: string, positionMs: number): Promise<void> {
+export async function reportPosition(roomId: string, positionMs: number, playback?: PlaybackReport): Promise<void> {
   const ownerToken = ownerTokenFor(roomId)
   if (!ownerToken) return
   try {
     await fetch(`/api/rooms/${encodeURIComponent(roomId)}/position`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ownerToken, positionMs: Math.max(0, Math.round(positionMs)) }),
+      body: JSON.stringify({ ownerToken, positionMs: Math.max(0, Math.round(positionMs)), playback }),
       keepalive: true,
     })
   } catch {}

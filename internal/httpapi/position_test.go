@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,6 +49,26 @@ func TestPositionFeedsProductionAndKeepsTheRoomAlive(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, w.Code)
 	require.Equal(t, []int64{90000}, followed)
 	require.Equal(t, []string{"r1"}, seen)
+}
+
+func TestPositionLogsPlaybackOnlyFromTheOwnerAndWithPlainCodecs(t *testing.T) {
+	var out bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	e := positionRoom(t, newTestStore(t), PositionHooks{})
+
+	body := func(token, codecs string) string {
+		return `{"ownerToken":"` + token + `","positionMs":1,"playback":{"height":2160,"codecs":"` + codecs + `","hiccups":3}}`
+	}
+	require.Equal(t, http.StatusForbidden, postPosition(t, e, "r1", body("guessed", "hvc1")).Code)
+	require.Equal(t, http.StatusNoContent, postPosition(t, e, "r1", body("owner-secret", "hvc1 forged=1")).Code)
+	require.NotContains(t, out.String(), "msg=playback")
+
+	require.Equal(t, http.StatusNoContent, postPosition(t, e, "r1", body("owner-secret", "hvc1.2.4.L153.B0,ec-3")).Code)
+	require.Contains(t, out.String(), "msg=playback")
+	require.Contains(t, out.String(), "height=2160 codecs=hvc1.2.4.L153.B0,ec-3")
+	require.Contains(t, out.String(), "hiccups=3")
 }
 
 func TestPositionRefusesWithoutTheOwnerToken(t *testing.T) {

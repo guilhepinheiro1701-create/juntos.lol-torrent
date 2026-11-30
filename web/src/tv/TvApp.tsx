@@ -3,6 +3,7 @@ import type { CatalogMeta, MetaDetail, MetaVideo } from '../catalog/tmdb'
 import { translate } from '../i18n/useT'
 import { isTorrentError, torrentErrorKey } from '../torrentErrors'
 import { Browse } from './Browse'
+import { ContinueScreen } from './Continue'
 import { HOME_ROWS, MOVIE_ROWS, SERIES_ROWS } from './data'
 import { Details } from './Details'
 import { KEY, focusElement, focusFirst, isKey, move, rememberContent, throttleRepeat, type Direction } from './focus'
@@ -16,7 +17,7 @@ import { watchServer } from '../serverWatch'
 import { TvPlayer } from './TvPlayer'
 import { Icon, Img, Spinner } from './ui'
 
-type Section = 'search' | 'home' | 'movies' | 'series' | 'list' | 'settings'
+type Section = 'search' | 'home' | 'continue' | 'movies' | 'series' | 'list' | 'settings'
 
 type Layer =
   | { kind: 'details'; item: CatalogMeta; back: HTMLElement | null }
@@ -37,6 +38,7 @@ interface Starting {
 const NAV: Array<{ key: Section; label: string; icon: string }> = [
   { key: 'search', label: 'Buscar', icon: 'search' },
   { key: 'home', label: 'Início', icon: 'home' },
+  { key: 'continue', label: 'Continuar assistindo', icon: 'history' },
   { key: 'movies', label: 'Filmes', icon: 'movie' },
   { key: 'series', label: 'Séries', icon: 'series' },
   { key: 'list', label: 'Minha lista', icon: 'list' },
@@ -194,8 +196,13 @@ export function TvApp() {
     void loadMeta(entry.type, entry.catalogId).then((detail) => {
       if (abort.signal.aborted) return
       setStarting(null)
-      if (!detail) { push({ kind: 'details', item: { id: entry.catalogId, type: entry.type, name: entry.name, poster: entry.poster, background: entry.background, releaseInfo: '' } }); return }
-      const video = entry.season != null ? detail.videos.find((v) => v.season === entry.season && v.episode === entry.episode) : undefined
+      const video = detail && entry.season != null ? detail.videos.find((v) => v.season === entry.season && v.episode === entry.episode) : undefined
+      // Sem os detalhes, ou sem aquele episodio, abre a pagina do titulo:
+      // sem o episodio, a serie seria procurada como se fosse um filme.
+      if (!detail || (entry.season != null && !video)) {
+        push({ kind: 'details', item: { id: entry.catalogId, type: entry.type, name: entry.name, poster: entry.poster, background: entry.background, releaseInfo: '' } })
+        return
+      }
       playRef.current(detail, video, isFinished(entry) ? 0 : entry.positionMs, entry.pick)
     })
   }, [push])
@@ -297,6 +304,7 @@ export function TvApp() {
           {Array.from(visited).map((key) => (
             <div key={key} className="tv-section" ref={(el) => { sectionRefs.current[key] = el }} style={key === section ? undefined : { display: 'none' }}>
               {key === 'home' ? <Browse rows={HOME_ROWS} personal active={key === section && baseOnTop} onOpen={open} onResume={resume} /> : null}
+              {key === 'continue' ? <ContinueScreen active={key === section && baseOnTop} onResume={resume} /> : null}
               {key === 'movies' ? <Browse rows={MOVIE_ROWS} active={key === section && baseOnTop} onOpen={open} /> : null}
               {key === 'series' ? <Browse rows={SERIES_ROWS} active={key === section && baseOnTop} onOpen={open} /> : null}
               {key === 'search' ? <Search active={key === section && baseOnTop} onOpen={open} /> : null}

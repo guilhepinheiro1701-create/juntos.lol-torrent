@@ -96,6 +96,10 @@ function rowItems(row: Element): HTMLElement[] {
   return Array.from(row.querySelectorAll<HTMLElement>('[data-focus]')).filter(shown)
 }
 
+function hasItems(row: Element): boolean {
+  return Array.from(row.querySelectorAll<HTMLElement>('[data-focus]')).some(shown)
+}
+
 /** O item de uma fileira mais perto, na horizontal, de `x` (so le a fileira). */
 function nearestInRow(row: Element, x: number): HTMLElement | null {
   const remembered = lastInRow.get(row)
@@ -143,9 +147,16 @@ export function move(direction: Direction): boolean {
 
   // Cima/baixo entre fileiras: a vizinha na ordem do documento.
   if (row && (direction === 'up' || direction === 'down')) {
-    const rows = Array.from(scope.querySelectorAll<HTMLElement>('[data-row]')).filter((r) => (!nav || !nav.contains(r)) && rowItems(r).length > 0)
-    const at = rows.indexOf(row as HTMLElement)
-    const neighbour = rows[at + (direction === 'down' ? 1 : -1)]
+    // So a vizinha e examinada (a primeira que tiver algo focavel). Olhar os
+    // cartoes de todas as fileiras a cada tecla custava centenas de leituras
+    // de layout.
+    const rows = Array.from(scope.querySelectorAll<HTMLElement>('[data-row]'))
+    const step = direction === 'down' ? 1 : -1
+    let neighbour: HTMLElement | null = null
+    for (let at = rows.indexOf(row as HTMLElement) + step; at >= 0 && at < rows.length && !neighbour; at += step) {
+      const candidate = rows[at]
+      if ((!nav || !nav.contains(candidate)) && shown(candidate) && hasItems(candidate)) neighbour = candidate
+    }
     if (neighbour) {
       const rect = current.getBoundingClientRect()
       const target = nearestInRow(neighbour, rect.left + rect.width / 2)
@@ -154,11 +165,20 @@ export function move(direction: Direction): boolean {
     // Sem fileira vizinha: talvez um botao solto (geometria abaixo).
   }
 
-  const pool = focusables(scope).filter((el) => el !== current && (!nav || !nav.contains(el)) && (!row || !row.contains(el)))
-  const next = pickNext(current.getBoundingClientRect(), pool.map((el) => ({ el, rect: el.getBoundingClientRect() })), direction)
+  const from = current.getBoundingClientRect()
+  const pool = focusables(scope)
+    .filter((el) => el !== current && (!nav || !nav.contains(el)) && (!row || !row.contains(el)))
+    // Esquerda na ponta de uma fileira: so vale o que esta mesmo ao lado (o
+    // teclado da busca, ao lado dos resultados). Os cartoes que outra fileira
+    // ja rolou para fora da tela tambem "ficam a esquerda", e o foco pulava
+    // para eles em vez de abrir o menu.
+    .filter((el) => !(row && direction === 'left') || !el.closest('[data-track]'))
+    .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+    .filter(({ rect }) => !(row && direction === 'left') || rect.right <= from.left + 1)
+  const next = pickNext(from, pool, direction)
   if (next) {
     const nextRow = next.closest('[data-row]')
-    focusElement(nextRow && (direction === 'up' || direction === 'down') ? (nearestInRow(nextRow, center(current.getBoundingClientRect()).x) ?? next) : next)
+    focusElement(nextRow && (direction === 'up' || direction === 'down') ? (nearestInRow(nextRow, center(from).x) ?? next) : next)
     return true
   }
   if (nav && direction === 'left') {

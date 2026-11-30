@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CatalogMeta, MetaDetail } from '../catalog/tmdb'
 import { listEntryToMeta, useMyList } from '../myList'
-import { episodeLabel, isFinished, readRecents, subscribeRecents, type RecentEntry } from '../recents'
+import { isFinished, type RecentEntry } from '../recents'
+import { Ambient } from './Ambient'
+import { ContinueCard } from './Continue'
 import { catalog, meta as loadMeta, type RowDef } from './data'
 import { focusFirst } from './focus'
-import { Icon, Img, PosterCard, Row, Top10Card } from './ui'
-import { ambientOf as ambient, hero, remainingLabel, sized } from './media'
+import { Img, PosterCard, Row, Top10Card } from './ui'
+import { ambientOf, hero, sized } from './media'
+import { splitRecents, useRecents } from './recentList'
 
 export interface BrowseProps {
   rows: RowDef[]
@@ -17,22 +20,6 @@ export interface BrowseProps {
 }
 
 type RowState = { status: 'loading' } | { status: 'ready'; metas: CatalogMeta[] } | { status: 'error' }
-
-/** Os recentes - atualizados so com a tela visivel (o player grava a cada 5s). */
-function useRecents(active: boolean): RecentEntry[] {
-  const [entries, setEntries] = useState(readRecents)
-  const stale = useRef(false)
-  const activeRef = useRef(active)
-  activeRef.current = active
-  useEffect(() => subscribeRecents(() => {
-    if (activeRef.current) setEntries(readRecents())
-    else stale.current = true
-  }), [])
-  useEffect(() => {
-    if (active && stale.current) { stale.current = false; setEntries(readRecents()) }
-  }, [active])
-  return entries
-}
 
 /** O destaque do topo: acompanha o cartao focado, com os detalhes buscados depois de uma pausa. */
 function Hero() {
@@ -69,8 +56,7 @@ function Hero() {
   const text = detail?.description || shown.description || ''
   return (
     <div className="tv-hero">
-      {/* Luz ambiente: a mesma arte, pequena e desfocada, tingindo a tela toda. */}
-      <Img key={`amb-${art}`} src={ambient(shown)} className="tv-ambient" eager />
+      <Ambient key={ambientOf(shown)} src={ambientOf(shown)} />
       <Img key={art} src={art} className="tv-hero-art" eager />
       <div className="tv-hero-shade" />
       <div className="tv-hero-info" key={shown.id}>
@@ -79,20 +65,6 @@ function Hero() {
         {text ? <p className="tv-hero-text">{text}</p> : null}
       </div>
     </div>
-  )
-}
-
-function ContinueCard({ entry, onSelect, onFocusMeta }: { entry: RecentEntry; onSelect: () => void; onFocusMeta: () => void }) {
-  const pct = entry.durationMs > 0 ? Math.min(100, (entry.positionMs / entry.durationMs) * 100) : 0
-  const label = episodeLabel(entry)
-  return (
-    <button type="button" className="tv-card tv-wide" data-focus onClick={onSelect} onFocus={onFocusMeta}>
-      <Img src={sized(entry.background, 'w780') || sized(entry.poster, 'w342')} className="tv-wide-img" />
-      <span className="tv-wide-shade" />
-      <span className="tv-wide-play"><Icon name="play" size={40} /></span>
-      <span className="tv-wide-name">{entry.name}<small>{[label, remainingLabel(entry)].filter(Boolean).join(' · ')}</small></span>
-      <span className="tv-wide-bar"><span style={{ width: `${pct}%` }} /></span>
-    </button>
   )
 }
 
@@ -129,12 +101,30 @@ export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps
     if (root && !root.contains(document.activeElement)) window.setTimeout(() => focusFirst(root), 30)
   }, [active, firstReady])
 
+  // As fileiras chegam em qualquer ordem, e o primeiro foco vai para a que
+  // chegar antes: o app abria no meio da pagina. Quando a do topo chega, volta
+  // para ela - se ninguem mexeu no controle ainda.
+  const touched = useRef(false)
+  useEffect(() => {
+    const onKey = () => { touched.current = true }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+  const topReady = rows.map((row) => states[row.key]).find((state) => state?.status !== 'error')?.status === 'ready'
+  useEffect(() => {
+    if (!active || !topReady) return
+    const timer = window.setTimeout(() => {
+      if (!touched.current && rootRef.current) focusFirst(rootRef.current)
+    }, 60)
+    return () => window.clearTimeout(timer)
+  }, [active, topReady])
+
   // Progresso por titulo, para a barrinha nos cartazes de quem esta no meio.
   const progressOf = new Map<string, number>()
   for (const entry of recents) {
     if (entry.durationMs > 0 && !isFinished(entry) && entry.positionMs > 30_000) progressOf.set(`${entry.type}:${entry.catalogId}`, entry.positionMs / entry.durationMs)
   }
-  const continuing = personal ? recents.filter((entry) => !isFinished(entry) && entry.positionMs > 30_000).slice(0, 12) : []
+  const continuing = personal ? splitRecents(recents).watching.slice(0, 12) : []
   let index = 0
 
   return (

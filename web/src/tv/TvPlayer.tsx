@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type Hls from 'hls.js'
 import { leaveRoom, reportPosition } from '../remoteTorrent'
+import { PlaybackStats } from './playbackStats'
+import { backAction, EXIT_CONFIRM_MS, isSamePress } from './playerBack'
 import { formatClock, notePosition, takeResumeAt } from '../recents'
 import { REGION_BEHIND_MS, regionFor, regionHolds, reloadVersion } from '../player/regions'
 import type { RoomInfo, TrackInfo } from '../types'
@@ -25,6 +27,8 @@ interface TvPlayerProps {
 const POLL_MS = 2_000
 const REPORT_MS = 5_000
 const OVERLAY_MS = 5_000
+/** De quanto em quanto os numeros da reproducao vao para o log do servidor. */
+const STATS_MS = 30_000
 const SCRUB_COMMIT_MS = 850
 const NEXT_COUNTDOWN_S = 10
 
@@ -61,6 +65,14 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   const [subIndex, setSubIndex] = useState<number | null>(null)
   const [cues, setCues] = useState<TvCue[]>([])
   const [rebuild, setRebuild] = useState(0)
+  // Voltar escondeu a barra com o filme pausado (que normalmente a mantem).
+  const [barHidden, setBarHidden] = useState(false)
+  const [confirmExit, setConfirmExit] = useState(false)
+  const confirmTimer = useRef(0)
+  const lastBack = useRef(-Infinity)
+  const barVisibleRef = useRef(true)
+  const statsRef = useRef(new PlaybackStats())
+  const lastTellRef = useRef<() => void>(() => undefined)
   const overlayTimer = useRef(0)
   const subsChosen = useRef(false)
 
@@ -201,7 +213,20 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
         // audio novo fora de passo ate um salto).
         window.setTimeout(() => realignRef.current(), 400)
       })
+      // Os formatos de verdade, lidos do video (a lista nem sempre os traz). O
+      // audio e o video podem chegar em avisos separados.
+      const codecs: { video?: string; audio?: string } = {}
+      hls.on(HlsClass.Events.BUFFER_CODECS, (_event, data) => {
+        codecs.video = data.video?.codec ?? codecs.video
+        codecs.audio = data.audio?.codec ?? codecs.audio
+        statsRef.current.codecs = [codecs.video, codecs.audio].filter(Boolean).join(',')
+      })
+      hls.on(HlsClass.Events.FRAG_LOADED, (_event, data) => {
+        const { total, loading } = data.frag.stats
+        if (data.frag.type === 'main') statsRef.current.fragment(total, loading.end - loading.first)
+      })
       hls.on(HlsClass.Events.ERROR, (_event, data) => {
+        if (data.details === HlsClass.ErrorDetails.BUFFER_FULL_ERROR) statsRef.current.noteBufferFull()
         if (!data.fatal) return
         if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR && recoveries < 6) { recoveries += 1; window.setTimeout(() => hls.startLoad(), 1_000); return }
         if (data.type === HlsClass.ErrorTypes.MEDIA_ERROR && recoveries < 6) { recoveries += 1; hls.recoverMediaError(); return }
@@ -266,32 +291,56 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   const regionsRef = useRef(regions)
   regionsRef.current = regions
   const prefetchTimer = useRef(0)
+  const userPausedRef = useRef(false)
 
   useEffect(() => {
-    const tick = window.setInterval(() => setNowMs(absRef.current()), 500)
+    const tick = window.setInterval(() => {
+      setNowMs(absRef.current())
+      statsRef.current.sample(videoRef.current?.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0, barVisibleRef.current)
+    }, 500)
     // A posicao vai para "Continuar assistindo" sempre - mesmo sem a duracao
     // da sala (a do proprio video serve), e ao sair, com o ponto exato.
-    const tell = () => {
-      const at = absRef.current()
-      void reportPosition(roomId, at)
-      notePosition(roomId, at, durationRef.current || videoDurationRef.current)
+    const save = () => notePosition(roomId, absRef.current(), durationRef.current || videoDurationRef.current)
+    let statsAt = performance.now()
+    const tell = (last = false) => {
+      const current = videoRef.current
+      const due = (last || performance.now() - statsAt >= STATS_MS) && current && current.videoWidth > 0
+      if (due) statsAt = performance.now()
+      void reportPosition(roomId, absRef.current(), due ? statsRef.current.report(current, bufferedAhead(current)) : undefined)
+      save()
     }
     tell()
-    const report = window.setInterval(tell, REPORT_MS)
+    lastTellRef.current = () => tell(true)
+    const report = window.setInterval(() => tell(), REPORT_MS)
+    // Home ou desligar a TV nao passam pela saida do player: sem isto, o
+    // "Continuar" voltaria ate 5s antes. Pausar e avancar tambem gravam.
+    const onHide = () => { if (document.visibilityState === 'hidden') save() }
+    const onPause = () => { if (userPausedRef.current) save() }
+    const video = videoRef.current
+    video?.addEventListener('pause', onPause)
+    video?.addEventListener('seeked', save)
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', save)
     return () => {
+      video?.removeEventListener('pause', onPause)
+      video?.removeEventListener('seeked', save)
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', save)
       window.clearInterval(tick)
       window.clearInterval(report)
-      tell()
       leaveRoom(roomId)
     }
   }, [roomId])
+  // A ultima gravacao, ao sair. Tem de ser na fase de layout: quando a limpeza
+  // dos outros efeitos roda, o <video> ja saiu e o hls.js ja foi desfeito, e
+  // a posicao lida era a do COMECO da sessao - gravada por cima da certa.
+  useLayoutEffect(() => () => lastTellRef.current(), [roomId])
 
   // Re-buffer com meta: quando o video engasga, pausa e so volta com alguns
   // segundos guardados. Tocar-parar-tocar a cada trecho e o que faz o 4K
   // parecer travado mesmo com a rede dando conta na media.
   const bigRef = useRef(false)
   const gateRef = useRef<{ goal: number; since: number } | null>(null)
-  const userPausedRef = useRef(false)
   const armGate = useCallback((goal: number) => {
     gateRef.current = { goal, since: performance.now() }
     setWaiting(true)
@@ -319,7 +368,10 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
     const video = videoRef.current
     if (!video) return
     const onWait = () => {
-      if (gateRef.current || userPausedRef.current || !builtRef.current) { setWaiting(true); return }
+      if (gateRef.current || userPausedRef.current || !builtRef.current || video.seeking) { setWaiting(true); return }
+      // Com video guardado a frente, quem engasgou foi a TV. Pausar para
+      // juntar mais nao ajuda: so transforma um soluco numa parada visivel.
+      if (statsRef.current.stalled(bufferedAhead(video))) { setWaiting(true); return }
       armGate(bigRef.current ? 12 : 5)
     }
     const onPlay = () => { setWaiting(false); userPausedRef.current = false; setPaused(false) }
@@ -353,6 +405,8 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
 
   const poke = useCallback(() => {
     setOverlay(true)
+    setBarHidden(false)
+    setConfirmExit(false)
     window.clearTimeout(overlayTimer.current)
     overlayTimer.current = window.setTimeout(() => {
       if (scrubRef.current !== null) return
@@ -459,10 +513,30 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
       const k = event.key
       if (isKey(event, KEY.back)) {
         event.preventDefault()
-        if (menu) { setMenu(false); return }
-        if (scrubRef.current !== null) { window.clearTimeout(scrubTimer.current); setScrub(null); return }
-        if (offerNext) { setNextDismissed(true); return }
-        exitRef.current()
+        const now = performance.now()
+        const same = isSamePress(event, now, lastBack.current)
+        lastBack.current = now
+        if (same) return
+        switch (backAction({
+          noVideo: !ready || failed !== null, menu, scrubbing: scrubRef.current !== null, offerNext,
+          barVisible: barVisibleRef.current, confirming: confirmExit,
+        })) {
+          case 'close-menu': setMenu(false); return
+          case 'cancel-scrub': window.clearTimeout(scrubTimer.current); setScrub(null); return
+          case 'dismiss-next': setNextDismissed(true); return
+          case 'hide-bar':
+            window.clearTimeout(overlayTimer.current)
+            setOverlay(false)
+            setBarHidden(true)
+            setZone('bar')
+            return
+          case 'ask':
+            setConfirmExit(true)
+            window.clearTimeout(confirmTimer.current)
+            confirmTimer.current = window.setTimeout(() => setConfirmExit(false), EXIT_CONFIRM_MS)
+            return
+          default: exitRef.current()
+        }
         return
       }
       if (menu) {
@@ -498,7 +572,8 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [menu, overlay, zone, offerNext, poke, nudge, commitScrub, togglePlay])
+  }, [menu, overlay, zone, offerNext, confirmExit, ready, failed, poke, nudge, commitScrub, togglePlay])
+  useEffect(() => () => window.clearTimeout(confirmTimer.current), [])
 
   const preparing = !ready && !failed
   const pct = (ms: number) => (durationMs > 0 ? Math.max(0, Math.min(100, (ms / durationMs) * 100)) : 0)
@@ -508,7 +583,8 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   const bufferedEnd = video && builtRef.current ? nowMs + bufferedAhead(video) * 1000 : nowMs
   const shownAt = scrub ?? nowMs
   const caption = subIndex !== null ? cueAt(cues, nowMs / 1000) : ''
-  const visible = overlay || paused || menu || scrub !== null
+  const visible = overlay || (paused && !barHidden) || menu || scrub !== null
+  barVisibleRef.current = visible
 
   return (
     <div className="tvp" data-layer-top>
@@ -535,6 +611,7 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
         </div>
       ) : null}
       {ready && (waiting || pendingSeek !== null) && !failed && !userPausedRef.current ? <div className="tvp-buffer"><div className="tv-spinner" /></div> : null}
+      {confirmExit && ready && !failed ? <div className="tvp-exit-hint" role="status">Aperte Voltar de novo para sair</div> : null}
       {caption ? <div className={`tvp-caption${visible ? ' is-raised' : ''}`}>{caption.split('\n').map((line, i) => <span key={i}>{line}</span>)}</div> : null}
       {ready && !failed ? (
         <div className={`tvp-overlay${visible ? ' is-shown' : ''}`}>

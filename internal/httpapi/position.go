@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
+	"regexp"
 
 	"github.com/gin-gonic/gin"
 
@@ -29,11 +31,48 @@ type PositionHooks struct {
 	Leave  func(roomID string)
 }
 
+// playbackReport is how playback is going on the viewer's screen, so a stall on
+// a TV nobody can inspect shows up in this server's log as what it was: missing
+// video (Starved) or a screen that could not keep up (Hiccups). It carries no
+// title and no address.
+type playbackReport struct {
+	Width          int    `json:"width"`
+	Height         int    `json:"height"`
+	Codecs         string `json:"codecs"`
+	Frames         int    `json:"frames"`
+	Dropped        int    `json:"dropped"`
+	DroppedWithBar int    `json:"droppedWithBar"`
+	AheadMs        int    `json:"aheadMs"`
+	Starved        int    `json:"starved"`
+	Hiccups        int    `json:"hiccups"`
+	BufferFull     int    `json:"bufferFull"`
+	SlowestKbps    int    `json:"slowestKbps"`
+	MedianKbps     int    `json:"medianKbps"`
+	Tizen          bool   `json:"tizen"`
+	AVPlay         bool   `json:"avplay"`
+}
+
+var playbackCodecsRe = regexp.MustCompile(`^[A-Za-z0-9.,_-]{0,60}$`)
+
+func logPlayback(c *gin.Context, p *playbackReport) {
+	if p == nil || !playbackCodecsRe.MatchString(p.Codecs) {
+		return
+	}
+	slog.InfoContext(c.Request.Context(), "playback",
+		"width", p.Width, "height", p.Height, "codecs", p.Codecs,
+		"frames", p.Frames, "dropped", p.Dropped, "dropped_with_bar", p.DroppedWithBar,
+		"ahead_ms", p.AheadMs, "starved", p.Starved, "hiccups", p.Hiccups,
+		"buffer_full", p.BufferFull, "slowest_kbps", p.SlowestKbps, "median_kbps", p.MedianKbps,
+		"tizen", p.Tizen, "avplay", p.AVPlay)
+}
+
 type positionRequest struct {
 	OwnerToken string `json:"ownerToken"`
 	MemberID   string `json:"memberId"`
 	Capability string `json:"capability"`
 	PositionMs *int64 `json:"positionMs" binding:"required"`
+	// Playback comes along now and then, only from the TV.
+	Playback *playbackReport `json:"playback"`
 }
 
 // RegisterPositionRoute mounts the viewer's position report.
@@ -97,6 +136,7 @@ func reportPosition(store *room.Store, authorizer memberAuthorizer, hooks Positi
 		if !authorizeController(c, storedRoom, authorizer, req.OwnerToken, req.MemberID, req.Capability) {
 			return
 		}
+		logPlayback(c, req.Playback)
 		if hooks.Seen != nil {
 			hooks.Seen(roomID)
 		}

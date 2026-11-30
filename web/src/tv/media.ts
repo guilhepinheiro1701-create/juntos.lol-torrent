@@ -44,3 +44,13 @@ export const hero = {
 export function ambientOf(meta: Pick<CatalogMeta, 'background' | 'poster'>): string | undefined {
   return sized(meta.background, 'w185') || sized(meta.poster, 'w185')
 }
+
+/** O recorte que `object-fit: cover` faria, em coordenadas da imagem. */
+export function coverCrop(width: number, height: number, ratio: number): { x: number; y: number; w: number; h: number } {
+  if (width / height > ratio) {
+    const w = height * ratio
+    return { x: (width - w) / 2, y: 0, w, h: height }
+  }
+  const h = width / ratio
+  return { x: 0, y: (height - h) / 2, w: width, h }
+}

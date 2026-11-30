@@ -107,7 +107,7 @@ h1, h2, p { margin: 0; }
 .tv-nav-item {
   position: relative;
   display: flex; align-items: center;
-  height: 72px; width: 350px;
+  height: 72px; width: 410px;
   margin-bottom: 14px;
   padding: 0 12px;
   border-radius: 14px;
@@ -320,6 +320,9 @@ h1, h2, p { margin: 0; }
 .tv-grid-line { display: flex; padding: 20px 0 20px 4px; }
 .tv-grid-line > * { margin-right: 26px; }
 .tv-search .tv-poster { width: 180px; height: 270px; }
+.tv-continue .tv-wide { width: 400px; height: 225px; }
+.tv-continue-title { margin: 34px 0 0; font-size: 36px; font-weight: 700; color: var(--muted); }
+.tv-continue-end { height: 500px; }
 
 /* ---------- paginas (lista, configuracoes) ---------- */
 .tv-page { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; }
@@ -472,6 +475,11 @@ h1, h2, p { margin: 0; }
 .tvp-option.is-on::before { content: '✓ '; }
 .tvp-option:focus { background: #fff; color: #000; transform: scale(1.04); }
 .tvp-gate .tvp-hint { margin-top: 28px; }
+.tvp-exit-hint {
+  position: absolute; top: 60px; left: 50%; width: 620px; margin-left: -310px; z-index: 20;
+  padding: 18px 28px; border-radius: 16px; background: rgba(18, 20, 28, 0.94);
+  font-size: 28px; font-weight: 600; text-align: center;
+}
 
 /* A pagina rola por transform no filho (a GPU anima), nunca por scrollTop. */
 .tv-scroll-inner { position: relative; transition: transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1); }
@@ -483,21 +491,26 @@ h1, h2, p { margin: 0; }
 
 /* ======================================================================
    Efeitos: luz ambiente, brilho no foco, vidro e hover.
-   Pensados para a GPU da TV: o desfoque grande e numa imagem minuscula
-   (w185) e estatica; o brilho e uma sombra que aparece de uma vez (so a
-   escala anima); o vidro fica em superficies pequenas. `html.tv-lite`
-   (Configuracoes > Efeitos visuais > Leves) desliga tudo isso.
+   Pensados para a GPU da TV: a luz ambiente ja chega desfocada (Ambient.tsx:
+   `filter: blur` grande aqui seria refeito a cada troca de foco); o brilho e
+   uma sombra que aparece de uma vez (so a escala anima); o reflexo e o vidro
+   do menu esperam a pessoa parar. `html.tv-lite` (Configuracoes > Efeitos
+   visuais > Leves) desliga tudo isso.
    ====================================================================== */
 :root { --glow: rgba(110, 150, 255, 0.55); --glass-bg: rgba(22, 25, 36, 0.55); }
 
 /* Luz ambiente: as cores do titulo tingindo a tela. */
 .tv-ambient {
   position: absolute; top: -10%; left: -10%; width: 120%; height: 120%;
-  object-fit: cover; pointer-events: none;
-  filter: blur(80px) saturate(1.7);
+  pointer-events: none;
+  opacity: 0; transition: opacity 250ms ease;
 }
-.tv-ambient.tv-img.is-in { opacity: 0.42; }
-.tv-ambient.tv-img-missing { display: none; }
+.tv-ambient.is-in { opacity: 0.42; }
+/* O fundo e as fileiras em camadas separadas (so estas duas, que cada uma
+   ocupa memoria da GPU): mexer num cartao nao redesenha a arte atras dele. */
+.tv-hero, .tv-rows { will-change: transform; }
+/* O cartao em foco tambem, mas so ele: crescer e brilhar nao redesenha a fileira. */
+.tv-card:focus { will-change: transform; }
 .tv-hero-shade {
   background:
     linear-gradient(90deg, rgba(7, 8, 12, 0.92) 16%, rgba(7, 8, 12, 0.72) 34%, rgba(7, 8, 12, 0.15) 62%, rgba(7, 8, 12, 0) 80%),
@@ -532,7 +545,9 @@ h1, h2, p { margin: 0; }
 }
 .tv-poster:focus::before, .tv-wide:focus::before,
 .tv-top10:focus .tv-top10-poster::before, .tv-episode:focus .tv-episode-thumb::before {
-  animation: tv-sheen 750ms ease-out 80ms 1 both;
+  /* Espera parar no cartao: passando rapido, nenhum reflexo e desenhado.
+     Sem `both`, que ja criaria a camada durante a espera. */
+  animation: tv-sheen 750ms ease-out 320ms 1;
 }
 @keyframes tv-sheen {
   from { opacity: 1; transform: translate3d(0, 0, 0) skewX(-12deg); }
@@ -573,9 +588,16 @@ h1, h2, p { margin: 0; }
     backdrop-filter: blur(26px) saturate(1.4);
   }
   html:not(.tv-lite) .tv-nav:focus-within::after {
+    background: linear-gradient(90deg, rgba(7, 8, 12, 0.88) 0%, rgba(7, 8, 12, 0.72) 55%, rgba(7, 8, 12, 0) 100%);
+    /* O vidro entra quando o menu acabou de abrir: desfocar o fundo a cada
+       quadro da abertura e o que a fazia engasgar. */
+    animation: tv-nav-glass 1ms linear 200ms 1 forwards;
+  }
+}
+@keyframes tv-nav-glass {
+  to {
     -webkit-backdrop-filter: blur(22px) saturate(1.3);
     backdrop-filter: blur(22px) saturate(1.3);
-    background: linear-gradient(90deg, rgba(7, 8, 12, 0.88) 0%, rgba(7, 8, 12, 0.72) 55%, rgba(7, 8, 12, 0) 100%);
   }
 }
 
