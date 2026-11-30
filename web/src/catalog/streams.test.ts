@@ -23,6 +23,20 @@ describe('parseStreamTitle', () => {
   it('marks Brazilian dubbed releases even without a flag line', () => {
     expect(parseStreamTitle('Filme.Dublado.1080p-GRUPO\n👤 5 💾 2 GB ⚙️ Comando').languages).toEqual(['🇧🇷'])
     expect(parseStreamTitle('Movie.Dual.Audio.1080p\n👤 5 💾 2 GB ⚙️ x').languages).toEqual(['🇧🇷'])
+    for (const label of ['Filme 2024 1080p Dual Áudio (Japonês)', 'The.Italian.Job.2003.1080p.DUAL', 'Filme 2020 DUAL 5.1 English', 'Filme 2023 Nacional 1080p', 'Movie 2026 Dual Audio [Hindi + Portuguese] PT-BR']) {
+      expect(parseStreamTitle(label).languages, label).toEqual(['🇧🇷'])
+    }
+  })
+
+  it('does not take a dual of other languages for Brazilian', () => {
+    for (const label of ['Movie (2026) 2160p 4K HDR10 DV WEB-DL Dual Audio [Hindi + English] ESub', 'Movie.2022.1080p.Dual.ITA.ENG', 'Show S01 Dual Audio (English-Japanese)', 'Individual 2021 1080p', 'Congresso Internacional 2021 1080p']) {
+      expect(parseStreamTitle(label).languages, label).toEqual([])
+    }
+    // O titulo corta os idiomas, mas o nome do arquivo os diz.
+    const [stream] = parseStreams({ streams: [{ title: 'Movie 2026 2160p Dual Audio', infoHash: 'a'.repeat(40), behaviorHints: { filename: 'Movie (2026) Dual Audio [Hindi + English].mkv' } }] }, 'p')
+    expect(stream.languages).toEqual([])
+    // Uma bandeira dita pela fonte continua valendo.
+    expect(parseStreamTitle('Movie 2026 Dual Audio Hindi\n👤 5 💾 2 GB ⚙️ x\n🇧🇷').languages).toEqual(['🇧🇷'])
   })
 })
 

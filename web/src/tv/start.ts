@@ -1,6 +1,6 @@
 import { raceQueue, rankStreams } from '../catalog/autoPick'
 import type { TitlePick } from '../catalog/MetaDetails'
-import { parseStreams, type CatalogStream, type StreamTarget } from '../catalog/streams'
+import { isForeignDual, parseStreams, type CatalogStream, type StreamTarget } from '../catalog/streams'
 import { fetchSwarmHealth } from '../catalog/swarmHealth'
 import type { MetaDetail, MetaVideo } from '../catalog/tmdb'
 import { RACE_LISTING_MS, RACE_SIZE, raceOpen } from '../pages/raceOpen'
@@ -50,7 +50,7 @@ function cachedSources(target: StreamTarget, signal?: AbortSignal): Promise<Cata
   const hit = sourcesCache.get(key)
   if (hit && Date.now() - hit.at < SOURCES_TTL_MS) return hit.streams
   try {
-    const stored = JSON.parse(sessionStorage.getItem(`ss.tv.src.${key}`) ?? 'null') as { at: number; streams: CatalogStream[] } | null
+    const stored = JSON.parse(sessionStorage.getItem(`ss.tv.src2.${key}`) ?? 'null') as { at: number; streams: CatalogStream[] } | null
     if (stored && Date.now() - stored.at < SOURCES_TTL_MS && stored.streams.length > 0) {
       const streams = Promise.resolve(stored.streams)
       sourcesCache.set(key, { at: stored.at, streams })
@@ -60,7 +60,7 @@ function cachedSources(target: StreamTarget, signal?: AbortSignal): Promise<Cata
   // A busca antecipada nao pode morrer com o cancelamento de quem pediu.
   const streams = sourcesFor(target, new AbortController().signal).then((found) => {
     if (found.length === 0) { sourcesCache.delete(key); return found }
-    try { sessionStorage.setItem(`ss.tv.src.${key}`, JSON.stringify({ at: Date.now(), streams: found })) } catch {}
+    try { sessionStorage.setItem(`ss.tv.src2.${key}`, JSON.stringify({ at: Date.now(), streams: found })) } catch {}
     return found
   }, (error: unknown) => { sourcesCache.delete(key); throw error })
   sourcesCache.set(key, { at: Date.now(), streams })
@@ -144,7 +144,9 @@ export async function startTitle(
   // Continuar: a MESMA versao de antes primeiro. Outra release do mesmo
   // episodio tem outro corte (abertura, creditos, ritmo): so a mesma volta no
   // quadro exato. E o worker costuma ainda ter os pedacos dela no disco.
+  // Menos quando ela foi guardada como dublada por engano (dual hindi/ingles).
   const same = preferred && preferred.stream.location.kind === 'torrent'
+    && !(settings.language === 'dubbed' && wronglyDubbed(preferred.stream))
     && preferred.target.season === target.season && preferred.target.episode === target.episode
   if (same && preferred) {
     onStage('connect', `A mesma versão de antes · ${describe(preferred.stream)}`)
@@ -208,6 +210,12 @@ export async function startTitle(
   rememberStart(room.roomID, used, resumeAtMs)
   rememberTvRoom(room.roomID)
   return { roomId: room.roomID, badges: badgesFor(used.stream) }
+}
+
+/** Marcada como dublada so por dizer "dual", antes de isForeignDual existir. */
+function wronglyDubbed(stream: CatalogStream): boolean {
+  const fileName = stream.location.kind === 'torrent' ? stream.location.fileName : ''
+  return stream.languages.length === 1 && stream.languages[0] === '🇧🇷' && isForeignDual(`${stream.label} ${fileName}`)
 }
 
 /** Uma fonte em poucas palavras, para a tela de abertura. */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type Hls from 'hls.js'
 import { leaveRoom, reportPosition } from '../remoteTorrent'
+import { chooseAudio, honestBadges, isPortuguese } from './audioChoice'
 import { PlaybackStats } from './playbackStats'
 import { backAction, EXIT_CONFIRM_MS, isSamePress } from './playerBack'
 import { formatClock, notePosition, takeResumeAt } from '../recents'
@@ -31,8 +32,6 @@ const OVERLAY_MS = 5_000
 const STATS_MS = 30_000
 const SCRUB_COMMIT_MS = 850
 const NEXT_COUNTDOWN_S = 10
-
-const isPortuguese = (language: string, title = '') => /^(pt|por|pob)/i.test(language) || /portugu|brasil|brazil/i.test(title)
 
 function safeLanguage(language: string): string {
   return language && language.length <= 35 && /^[A-Za-z0-9_-]+$/.test(language) ? language : 'und'
@@ -196,11 +195,8 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
       hls.on(HlsClass.Events.MANIFEST_PARSED, () => {
         const tracks = hls.audioTracks
         setAudioTracks(tracks)
-        const settings = readTvSettings()
-        if (settings.language !== 'original') {
-          const pt = tracks.findIndex((track) => isPortuguese(track.lang ?? '', track.name))
-          if (pt >= 0 && pt !== hls.audioTrack) hls.audioTrack = pt
-        }
+        const start = chooseAudio(tracks, hls.audioTrack, readTvSettings().language === 'original')
+        if (start >= 0 && start !== hls.audioTrack) hls.audioTrack = start
         setAudioIndex(hls.audioTrack < 0 ? 0 : hls.audioTrack)
         bigRef.current = hls.levels.some((level) => (level.height ?? 0) >= 1600)
         // Comeca so com folga no buffer: em 4K, tocar no primeiro trecho e
@@ -618,7 +614,7 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
           <div className="tvp-top">
             <div className="tvp-title">{title}</div>
             {subtitle ? <div className="tvp-subtitle">{subtitle}</div> : null}
-            {badges.length ? <div className="tvp-badges">{badges.map((badge) => <span key={badge}>{badge}</span>)}</div> : null}
+            {badges.length ? <div className="tvp-badges">{honestBadges(badges, audioTracks).map((badge) => <span key={badge}>{badge}</span>)}</div> : null}
           </div>
           {paused && !menu && scrub === null ? <div className="tvp-center"><Icon name="pause" size={84} /></div> : null}
           <div className="tvp-bottom">

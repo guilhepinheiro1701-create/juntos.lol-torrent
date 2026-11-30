@@ -72,9 +72,33 @@ function readTrackers(value: unknown): string[] {
 
 const FLAG_PATTERN = /\p{Regional_Indicator}\p{Regional_Indicator}/gu
 const FLAG_TEST = /\p{Regional_Indicator}\p{Regional_Indicator}/u
-const PT_BR_MARKERS = /dublado|dual[\s.]?(audio|áudio)?|nacional|dublagem/i
+const PT_BR_MARKERS = /dublado|dublagem|(?:^|[^a-zà-ú])nacional/i
+const DUAL_MARKER = /(?:^|[^a-zà-ú])dual(?:[\s._-]?(?:audio|áudio)|(?![a-zà-ú]))/i
+const NAMES_PORTUGUESE = /portugu[eê]s|pt-?br/i
+// Só nomes em inglês e siglas: um site brasileiro escreve "Dual Áudio
+// (Japonês)", e isso continua valendo como dublado.
+const NAMES_OTHER_DUB = /(?:^|[^a-zà-ú])(?:hindi|hin|tamil|tam|telugu|tel|malayalam|kannada|bengali|punjabi|marathi|urdu|esubs?|italian|ita|french|fre|fra|vff|truefrench|spanish|spa|latino|castellano|german|ger|russian|rus|ukrainian|ukr|polish|turkish|chinese|chi|korean|kor|japanese|jpn|jap|thai)(?![a-zà-ú])/i
+const RELEASE_TAGS_START = /(?:^|[^a-z0-9])(?:(?:19|20)\d\d|\d{3,4}p|s\d\d(?:e\d\d)?)(?![a-z0-9])/i
 
-export function parseStreamTitle(title: string): { label: string; seeders: number | null; size: string; source: string; languages: string[] } {
+/**
+ * "Dual" sozinho costuma ser português + original nos sites daqui, mas o resto
+ * do mundo usa a mesma palavra ("Dual Audio [Hindi + English]"). Se o release
+ * diz outros idiomas e nenhum é o português, não é dublado. Só vale o que vem
+ * depois do ano ou da resolução: "The Italian Job" é o nome do filme.
+ */
+export function isForeignDual(text: string): boolean {
+  if (!DUAL_MARKER.test(text) || PT_BR_MARKERS.test(text) || NAMES_PORTUGUESE.test(text)) return false
+  const tags = RELEASE_TAGS_START.exec(text)
+  return NAMES_OTHER_DUB.test(tags ? text.slice(tags.index) : text)
+}
+
+function looksPortuguese(label: string, fileName: string): boolean {
+  if (PT_BR_MARKERS.test(label)) return true
+  // O nome do arquivo às vezes diz os idiomas que o título cortou.
+  return DUAL_MARKER.test(label) && !isForeignDual(`${label} ${fileName}`)
+}
+
+export function parseStreamTitle(title: string, fileName = ''): { label: string; seeders: number | null; size: string; source: string; languages: string[] } {
   const lines = title.split('\n')
   const statsLine = lines.find((line) => line.includes('👤') || line.includes('💾')) ?? ''
   const languageLines = lines.filter((line) => line !== statsLine && FLAG_TEST.test(line))
@@ -83,7 +107,7 @@ export function parseStreamTitle(title: string): { label: string; seeders: numbe
   const source = /⚙️\s*(.+?)\s*$/.exec(statsLine)
   const label = lines.filter((line) => line !== statsLine && !languageLines.includes(line) && line.trim() !== '').join(' ')
   const languages = [...new Set(languageLines.flatMap((line) => line.match(FLAG_PATTERN) ?? []))]
-  if (PT_BR_MARKERS.test(label) && !languages.includes('🇧🇷')) languages.push('🇧🇷')
+  if (looksPortuguese(label, fileName) && !languages.includes('🇧🇷')) languages.push('🇧🇷')
   return {
     label,
     seeders: seeders ? Number(seeders[1]) : null,
@@ -146,7 +170,7 @@ export function parseStreams(payload: unknown, pluginId: string, pluginName = ''
     const location = readLocation(stream)
     if (!location) continue
     const title = typeof stream.title === 'string' ? stream.title.slice(0, MAX_TITLE) : ''
-    const parsed = parseStreamTitle(title)
+    const parsed = parseStreamTitle(title, location.kind === 'torrent' ? location.fileName : '')
     const named = typeof stream.name === 'string' ? stream.name.split('\n').slice(1).join(' ') || stream.name : ''
     const resolution = streamResolution(named, parsed.label)
     // Sem `name`, o selo saía vazio — uma pastilha laranja sem texto nenhum.
