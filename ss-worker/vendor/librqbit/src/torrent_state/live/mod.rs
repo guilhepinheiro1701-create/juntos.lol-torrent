@@ -824,8 +824,12 @@ impl TorrentStateLive {
     pub(crate) fn update_only_files(&self, only_files: &HashSet<usize>) -> anyhow::Result<()> {
         let mut g = self.lock_write("update_only_files");
         let pt = g.get_pieces_mut()?;
-        let hns = pt.update_only_files(&self.metadata.file_infos, only_files)?;
-        if !hns.finished() {
+        let finished = pt
+            .update_only_files(&self.metadata.file_infos, only_files)?
+            .finished();
+        // ss patch: see update_selected_pieces.
+        drop(g);
+        if !finished {
             self.reconnect_all_not_needed_peers();
         }
         Ok(())
@@ -837,8 +841,13 @@ impl TorrentStateLive {
     pub(crate) fn update_selected_pieces(&self, selected: BF) -> anyhow::Result<()> {
         let mut g = self.lock_write("update_selected_pieces");
         let pt = g.get_pieces_mut()?;
-        let hns = pt.update_selected_pieces(selected)?;
-        if !hns.finished() {
+        let finished = pt.update_selected_pieces(selected)?.finished();
+        // Reconnecting walks every peer entry, while acquire_next_piece and
+        // on_peer_died hold a peer entry and then ask for this lock. Keeping
+        // it here is a lock cycle that stops the whole runtime, and one the
+        // parking_lot detector cannot see: the peer map is a DashMap.
+        drop(g);
+        if !finished {
             self.reconnect_all_not_needed_peers();
         }
         Ok(())
