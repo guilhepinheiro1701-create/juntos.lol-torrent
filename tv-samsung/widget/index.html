@@ -58,12 +58,24 @@
 </div>
 <script>
 (function () {
-  // Trocado pelo instalador (instalar-tv.bat) pelo IP do PC na rede.
+  // Trocado pelo instalador (instalar-tv.bat) pelo endereco do servidor
+  // (o Umbrel, 192.168.0.219:8099).
   var BAKED = '__JUNTOS_SERVER__';
   var KEY = 'juntos.server';
+  var KEY_BAKED = 'juntos.baked';
+  var hasBaked = BAKED.indexOf('__') !== 0;
   var server = '';
-  try { server = localStorage.getItem(KEY) || ''; } catch (e) {}
-  if (!server) server = BAKED.indexOf('__') === 0 ? '' : BAKED;
+  try {
+    server = localStorage.getItem(KEY) || '';
+    // Reinstalar com outro servidor vale mais que o endereco guardado antes:
+    // sem isto, a TV continuava procurando o PC antigo.
+    if (hasBaked && localStorage.getItem(KEY_BAKED) !== BAKED) {
+      server = BAKED;
+      localStorage.setItem(KEY, BAKED);
+      localStorage.setItem(KEY_BAKED, BAKED);
+    }
+  } catch (e) {}
+  if (!server) server = hasBaked ? BAKED : '';
 
   function $(id) { return document.getElementById(id); }
   function show(id) {

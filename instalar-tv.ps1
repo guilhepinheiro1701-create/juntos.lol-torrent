@@ -1,7 +1,8 @@
 # Instala o app do juntos na TV Samsung (Tizen), pela rede.
 #
 # O que acontece:
-#   1. descobre o endereco deste PC na rede (e o que o app da TV vai abrir);
+#   1. descobre o endereco deste PC na rede (a TV so aceita instalacao vinda
+#      dele); o app da TV abre o servidor juntos no Umbrel (192.168.0.219);
 #   2. guia o Modo Desenvolvedor da TV, que e o que deixa instalar um app
 #      que nao veio da loja;
 #   3. num container do Docker (o mesmo Docker do juntos), baixa a
@@ -9,6 +10,12 @@
 #
 # Nada e instalado no Windows. A primeira vez baixa uns 300 MB (a ferramenta
 # do Tizen); as seguintes reaproveitam.
+
+param(
+    # Onde o juntos roda. Desde a mudanca para o Umbrel, e ele, e nao este PC.
+    # Para outro endereco: instalar-tv.ps1 -Servidor 192.168.0.50:8099
+    [string]$Servidor = '192.168.0.219:8099'
+)
 
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $PSScriptRoot
@@ -74,7 +81,8 @@ if (-not $pc) {
     $pc = (Read-Host '  Nao achei o endereco deste PC. Digite (veja no ipconfig, "Endereco IPv4")').Trim()
 }
 if (-not (PareceIP $pc)) { Erro "Endereco invalido: $pc"; Fim 1 }
-Ok "Este PC: $pc (o app da TV vai abrir http://${pc}:8099/tv/)"
+Ok "Este PC: $pc (so para instalar; e o Host PC IP da TV)"
+Ok "Servidor juntos: o app da TV vai abrir http://${Servidor}/tv/"
 
 # --- Modo Desenvolvedor -----------------------------------------------------
 Write-Host ''
@@ -107,16 +115,16 @@ Ok 'Ferramenta pronta.'
 $saidaDir = Join-Path $PSScriptRoot 'tv-samsung\saida'
 New-Item -ItemType Directory -Force -Path $saidaDir | Out-Null
 Write-Host ''
-& docker run --rm -e "TV_IP=$tv" -e "SERVER=${pc}:8099" -v "${saidaDir}:/out" juntos-tv-instalador
+& docker run --rm -e "TV_IP=$tv" -e "SERVER=$Servidor" -v "${saidaDir}:/out" juntos-tv-instalador
 $codigo = $LASTEXITCODE
 Write-Host ''
 if ($codigo -eq 0) {
     Ok 'Pronto! Na TV: Home > Apps > juntos (role ate o fim da lista).'
     Nota 'Dica: segure OK em cima do app para mover para o inicio da barra.'
-    Nota 'O PC com o juntos precisa estar ligado (start.bat) para o app abrir.'
+    Nota "O Umbrel ($Servidor) precisa estar ligado e acordado para o app abrir."
     Write-Host ''
-    Nota 'Se o IP do PC mudar um dia, o app pergunta o endereco novo na TV;'
-    Nota 'para evitar, reserve o IP do PC no roteador (DHCP fixo).'
+    Nota 'Se o IP do Umbrel mudar um dia, o app pergunta o endereco novo na TV;'
+    Nota 'para evitar, reserve o IP do Umbrel no roteador (DHCP fixo).'
     Fim 0
 }
 if ($codigo -eq 4) {
