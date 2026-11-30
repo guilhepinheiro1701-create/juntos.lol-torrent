@@ -10,6 +10,7 @@ pub mod range;
 pub mod sink;
 pub mod source;
 pub mod subs;
+pub mod timing;
 pub mod upload;
 pub mod youtube;
 pub mod live;

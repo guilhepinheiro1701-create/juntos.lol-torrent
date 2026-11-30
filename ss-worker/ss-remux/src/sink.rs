@@ -9,6 +9,8 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, Notify};
 
+use super::timing::{repair_file, Timing};
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum ObjectKind {
     Manifest,
@@ -71,7 +73,15 @@ pub struct ClosedObject {
     pub name: String,
     pub path: PathBuf,
     pub size: u64,
+    /// Of the bytes the muxer sent, which is what a retry of it repeats; the
+    /// spooled file may carry repaired timing.
     pub digest: [u8; 32],
+}
+
+/// "r1_cs_0_31.m4s" is segment 31 of the rendition "r1_cs_0".
+fn segment_position(name: &str) -> Option<(&str, u64)> {
+    let (rendition, number) = name.strip_suffix(".m4s")?.rsplit_once('_')?;
+    Some((rendition, number.parse().ok()?))
 }
 
 const MAX_MANIFEST_BYTES: usize = 512 * 1024;
@@ -85,6 +95,8 @@ pub struct Sink {
     freed: Notify,
     manifests: Mutex<HashMap<String, String>>,
     closed: Mutex<HashMap<String, ClosedObject>>,
+    /// The last segment of each rendition and the timing found in it.
+    timings: Mutex<HashMap<String, (u64, Timing)>>,
     closed_tx: Mutex<Option<mpsc::UnboundedSender<ClosedObject>>>,
     cancelled: AtomicBool,
     serial: std::sync::atomic::AtomicU64,
@@ -102,6 +114,7 @@ impl Sink {
                 freed: Notify::new(),
                 manifests: Mutex::new(HashMap::new()),
                 closed: Mutex::new(HashMap::new()),
+                timings: Mutex::new(HashMap::new()),
                 closed_tx: Mutex::new(Some(tx)),
                 cancelled: AtomicBool::new(false),
                 serial: std::sync::atomic::AtomicU64::new(0),
@@ -160,6 +173,7 @@ impl Sink {
         let tmp = self.dir.join(format!("part_{serial}.tmp"));
         let mut hold = SpoolHold { sink: self, amount: 0, tmp: Some(tmp.clone()) };
         let object = self.consume(name, &tmp, &mut body, slab, &mut hold.amount).await?;
+        self.repair_timing(name, &tmp).await;
         tokio::fs::rename(&tmp, &object.path).await?;
         hold.tmp = None;
         let over = hold.amount - object.size;
@@ -168,6 +182,27 @@ impl Sink {
         self.closed.lock().insert(name.to_string(), object.clone());
         if let Some(tx) = self.closed_tx.lock().as_ref() { let _ = tx.send(object); }
         Ok(())
+    }
+
+    /// See `timing`. Best effort: a segment it cannot read goes out as it came.
+    async fn repair_timing(&self, name: &str, tmp: &std::path::Path) {
+        let Some((rendition, number)) = segment_position(name) else { return };
+        let previous = {
+            let timings = self.timings.lock();
+            timings.get(rendition).filter(|(last, _)| last + 1 == number).map(|(_, found)| *found)
+        };
+        let path = tmp.to_path_buf();
+        match tokio::task::spawn_blocking(move || repair_file(&path, previous)).await {
+            Ok(Ok(Some(found))) => {
+                self.timings.lock().insert(rendition.to_string(), (number, found));
+                if found.moved > 0 {
+                    tracing::debug!(name, moved = found.moved, "late keyframes moved one frame back");
+                }
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(error)) => tracing::warn!(name, %error, "could not check segment timing"),
+            Err(error) => tracing::warn!(name, %error, "segment timing check failed"),
+        }
     }
 
     async fn consume<S, B, E>(&self, name: &str, tmp: &PathBuf, body: &mut S, slab: u64, reserved: &mut u64) -> anyhow::Result<ClosedObject>
@@ -318,6 +353,13 @@ mod tests {
         for bad in ["../x.m4s", "cs_1.m4s", "cs_a_1.m4s", "evil.txt", "cs_1_12345678.m4s", "r_cs_1_1.m4s", ""] {
             assert_eq!(object_kind(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn segments_know_their_rendition_and_place() {
+        assert_eq!(segment_position("cs_0_31.m4s"), Some(("cs_0", 31)));
+        assert_eq!(segment_position("r12_cs_1_7.m4s"), Some(("r12_cs_1", 7)));
+        assert_eq!(segment_position("cinit_0.mp4"), None);
     }
 
     #[tokio::test]
