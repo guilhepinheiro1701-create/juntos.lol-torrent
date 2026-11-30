@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type Hls from 'hls.js'
 import { leaveRoom, reportPosition } from '../remoteTorrent'
 import { chooseAudio, honestBadges, isPortuguese } from './audioChoice'
-import { PlaybackStats } from './playbackStats'
+import { isHeavyVideo, PACE_MS, PlaybackStats } from './playbackStats'
 import { backAction, EXIT_CONFIRM_MS, isSamePress } from './playerBack'
 import { formatClock, notePosition, takeResumeAt } from '../recents'
 import { REGION_BEHIND_MS, regionFor, regionHolds, reloadVersion } from '../player/regions'
@@ -32,6 +32,8 @@ const OVERLAY_MS = 5_000
 const STATS_MS = 30_000
 const SCRUB_COMMIT_MS = 850
 const NEXT_COUNTDOWN_S = 10
+/** Quanto do video pesado ja assistido fica guardado na TV. */
+const HEAVY_BACK_BUFFER_S = 6
 
 function safeLanguage(language: string): string {
   return language && language.length <= 35 && /^[A-Za-z0-9_-]+$/.test(language) ? language : 'und'
@@ -192,13 +194,29 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
         ...(readTvSettings().language !== 'original' ? { audioPreference: { lang: 'por' } } : {}),
       })
       hlsRef.current = hls
+      // Video pesado: a memoria da TV vai para o que ainda sera visto. Guardar
+      // 20 s ja assistidos deixava so ~15 s a frente num 4K.
+      const lighten = () => {
+        bigRef.current = true
+        hls.config.backBufferLength = HEAVY_BACK_BUFFER_S
+      }
+      bigRef.current = false
+      hls.on(HlsClass.Events.BUFFER_APPENDING, (_event, data) => {
+        if (data.type === 'video') statsRef.current.appending(performance.now())
+      })
+      hls.on(HlsClass.Events.BUFFER_APPENDED, (_event, data) => {
+        if (data.type !== 'video') return
+        statsRef.current.appended(performance.now())
+        if (!bigRef.current && isHeavyVideo({ width: video.videoWidth, height: video.videoHeight })) lighten()
+      })
       hls.on(HlsClass.Events.MANIFEST_PARSED, () => {
         const tracks = hls.audioTracks
         setAudioTracks(tracks)
         const start = chooseAudio(tracks, hls.audioTrack, readTvSettings().language === 'original')
         if (start >= 0 && start !== hls.audioTrack) hls.audioTrack = start
         setAudioIndex(hls.audioTrack < 0 ? 0 : hls.audioTrack)
-        bigRef.current = hls.levels.some((level) => (level.height ?? 0) >= 1600)
+        // A lista nao diz o tamanho da imagem: sem a taxa, o 4K passava por leve.
+        if (hls.levels.some(isHeavyVideo)) lighten()
         // Comeca so com folga no buffer: em 4K, tocar no primeiro trecho e
         // travar dois segundos depois.
         armGate(bigRef.current ? 8 : 3)
@@ -297,6 +315,12 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
     // A posicao vai para "Continuar assistindo" sempre - mesmo sem a duracao
     // da sala (a do proprio video serve), e ao sair, com o ponto exato.
     const save = () => notePosition(roomId, absRef.current(), durationRef.current || videoDurationRef.current)
+    const paceTimer = window.setInterval(() => {
+      const current = videoRef.current
+      const frames = current?.getVideoPlaybackQuality?.().totalVideoFrames ?? 0
+      const playing = !!current && !current.paused && !current.seeking && !current.ended && current.readyState >= 3 && !gateRef.current
+      statsRef.current.paced(performance.now(), frames, playing)
+    }, PACE_MS)
     let statsAt = performance.now()
     const tell = (last = false) => {
       const current = videoRef.current
@@ -324,6 +348,7 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
       window.removeEventListener('pagehide', save)
       window.clearInterval(tick)
       window.clearInterval(report)
+      window.clearInterval(paceTimer)
       leaveRoom(roomId)
     }
   }, [roomId])

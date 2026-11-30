@@ -411,6 +411,10 @@ pub fn ffmpeg_args(
     args.extend(["-map".into(), "0:v:0".into(), "-c:v".into(), "copy".into()]);
     if plan.video_codec == "hevc" {
         args.extend(["-tag:v".into(), "hvc1".into()]);
+        // Sem a caixa dvcC/dvvC, que esta copia nao leva, ninguem le os dados
+        // de Dolby Vision (NALs 62 e 63): so ocupam o decodificador da TV. A
+        // imagem HDR10 de baixo fica igual.
+        args.extend(["-bsf:v".into(), "filter_units=remove_types=62-63".into()]);
     }
     let mut var_map = vec!["v:0,agroup:aud".to_string()];
     for (out_index, audio) in plan.audios.iter().enumerate() {
@@ -565,6 +569,16 @@ mod tests {
         assert!(joined.contains("v:0,agroup:aud a:0,agroup:aud,language:eng,default:yes a:1,agroup:aud,language:por"));
         assert!(joined.contains("-c:a:0 copy"));
         assert!(joined.contains("-c:a:1 aac -b:a:1 448000"));
+    }
+
+    #[test]
+    fn only_hevc_loses_its_dolby_vision_data() {
+        let args = |codec: &str| {
+            let plan = plan_streams(&PROBE.replace("h264", codec)).unwrap();
+            ffmpeg_args(&["http://x/in".to_string()], "http://x/out", "", &plan, &RunSeek::default(), None).join(" ")
+        };
+        assert!(args("hevc").contains("-c:v copy -tag:v hvc1 -bsf:v filter_units=remove_types=62-63"));
+        assert!(!args("h264").contains("-bsf"));
     }
 
     #[test]

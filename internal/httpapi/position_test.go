@@ -59,7 +59,7 @@ func TestPositionLogsPlaybackOnlyFromTheOwnerAndWithPlainCodecs(t *testing.T) {
 	e := positionRoom(t, newTestStore(t), PositionHooks{})
 
 	body := func(token, codecs string) string {
-		return `{"ownerToken":"` + token + `","positionMs":1,"playback":{"height":2160,"codecs":"` + codecs + `","hiccups":3}}`
+		return `{"ownerToken":"` + token + `","positionMs":1,"playback":{"height":2160,"codecs":"` + codecs + `","hiccups":3,"hitches":7,"hitchesAfterAppend":5}}`
 	}
 	require.Equal(t, http.StatusForbidden, postPosition(t, e, "r1", body("guessed", "hvc1")).Code)
 	require.Equal(t, http.StatusNoContent, postPosition(t, e, "r1", body("owner-secret", "hvc1 forged=1")).Code)
@@ -69,6 +69,7 @@ func TestPositionLogsPlaybackOnlyFromTheOwnerAndWithPlainCodecs(t *testing.T) {
 	require.Contains(t, out.String(), "msg=playback")
 	require.Contains(t, out.String(), "height=2160 codecs=hvc1.2.4.L153.B0,ec-3")
 	require.Contains(t, out.String(), "hiccups=3")
+	require.Contains(t, out.String(), "hitches=7 hitches_after_append=5")
 }
 
 func TestPositionRefusesWithoutTheOwnerToken(t *testing.T) {

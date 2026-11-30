@@ -50,6 +50,14 @@ type playbackReport struct {
 	MedianKbps     int    `json:"medianKbps"`
 	Tizen          bool   `json:"tizen"`
 	AVPlay         bool   `json:"avplay"`
+
+	// Short freezes of the picture, and how many came right after the screen
+	// took in a segment (which took AppendMedianMs, at most AppendMaxMs).
+	AppendMedianMs     int `json:"appendMedianMs"`
+	AppendMaxMs        int `json:"appendMaxMs"`
+	Hitches            int `json:"hitches"`
+	HitchesAfterAppend int `json:"hitchesAfterAppend"`
+	Blocked            int `json:"blocked"`
 }
 
 var playbackCodecsRe = regexp.MustCompile(`^[A-Za-z0-9.,_-]{0,60}$`)
@@ -63,6 +71,8 @@ func logPlayback(c *gin.Context, p *playbackReport) {
 		"frames", p.Frames, "dropped", p.Dropped, "dropped_with_bar", p.DroppedWithBar,
 		"ahead_ms", p.AheadMs, "starved", p.Starved, "hiccups", p.Hiccups,
 		"buffer_full", p.BufferFull, "slowest_kbps", p.SlowestKbps, "median_kbps", p.MedianKbps,
+		"append_median_ms", p.AppendMedianMs, "append_max_ms", p.AppendMaxMs,
+		"hitches", p.Hitches, "hitches_after_append", p.HitchesAfterAppend, "blocked", p.Blocked,
 		"tizen", p.Tizen, "avplay", p.AVPlay)
 }
 
