@@ -115,3 +115,36 @@ export function raceQueue(ranked: CatalogStream[], live?: LiveSwarms): CatalogSt
   }
   return queue.length > 0 ? queue : ranked
 }
+
+/**
+ * As turmas que disputam, uma depois da outra. Dentro de uma turma ganha quem
+ * responde antes, entao so entram juntas fontes que servem igual: primeiro o
+ * idioma pedido e, dentro dele, a qualidade pedida. Sem isso um 1080p
+ * pequeno, que abre mais rapido, ganhava do 4K escolhido nas configuracoes.
+ *
+ * A turma da qualidade exata tem no maximo `size` fontes, todas com seeds: se
+ * nenhuma abrir, a espera antes de tentar as outras e de uma rodada so.
+ */
+export function raceGroups(
+  queue: CatalogStream[],
+  quality: QualityChoice,
+  language: LanguageChoice,
+  size: number,
+  live?: LiveSwarms,
+): CatalogStream[][] {
+  const isPt = (stream: CatalogStream) => stream.languages.includes(PT)
+  const byLanguage = language === 'dubbed'
+    ? [queue.filter(isPt), queue.filter((stream) => !isPt(stream))]
+    : language === 'original'
+      ? [queue.filter((stream) => !isPt(stream)), queue.filter(isPt)]
+      : [queue]
+  const groups = quality === 'auto'
+    ? byLanguage
+    : byLanguage.flatMap((group) => {
+        const exact = group
+          .filter((stream) => stream.resolution === quality && (liveSeeds(stream, live) ?? stream.seeders ?? 0) >= 2)
+          .slice(0, size)
+        return [exact, group.filter((stream) => !exact.includes(stream))]
+      })
+  return groups.filter((group) => group.length > 0)
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { availableLanguages, availableQualities, rankStreams, sizeBytes } from './autoPick'
+import { availableLanguages, availableQualities, raceGroups, rankStreams, sizeBytes } from './autoPick'
 import { loadingProgress } from '../startProgress'
 import type { CatalogStream } from './streams'
 
@@ -69,5 +69,44 @@ describe('rankStreams with seeds checked live', () => {
   it('still prefers a dubbed version that is actually alive', () => {
     const alive = { ...live, counts: new Map(live.counts).set('a'.repeat(40), { seeders: 6, leechers: 1 }) }
     expect(rankStreams(list, 'auto', 'dubbed', true, alive)[0].label).toBe('dub-one-seed')
+  })
+})
+
+describe('raceGroups', () => {
+  const labels = (groups: CatalogStream[][]) => groups.map((group) => group.map((stream) => stream.label))
+  const queue = [
+    s('4k-dub', '2160p', 384, ['🇧🇷'], '25.95 GB'),
+    s('1080-dub', '1080p', 497, ['🇧🇷'], '3.52 GB'),
+    s('1080-dub-2', '1080p', 490, ['🇧🇷'], '2.9 GB'),
+    s('4k-original', '2160p', 621),
+    s('1080-original', '1080p', 800),
+  ]
+
+  it('never races the chosen quality against a faster, smaller one', () => {
+    expect(labels(raceGroups(queue, '2160p', 'dubbed', 3))).toEqual([
+      ['4k-dub'], ['1080-dub', '1080-dub-2'], ['4k-original'], ['1080-original'],
+    ])
+  })
+
+  it('keeps the language ahead of the quality', () => {
+    const groups = labels(raceGroups(queue, '2160p', 'original', 3))
+    expect(groups[0]).toEqual(['4k-original'])
+    expect(groups.at(-1)).toEqual(['1080-dub', '1080-dub-2'])
+  })
+
+  it('does not wait on a chosen-quality source nobody is seeding', () => {
+    const weak = [s('4k-weak', '2160p', 1, ['🇧🇷']), s('4k-unknown', '2160p', null, ['🇧🇷']), queue[1]]
+    expect(labels(raceGroups(weak, '2160p', 'dubbed', 3))).toEqual([['4k-weak', '4k-unknown', '1080-dub']])
+  })
+
+  it('waits for one round at most, and drops nothing', () => {
+    const many = Array.from({ length: 5 }, (_, i) => s(`4k-${i}`, '2160p', 50))
+    expect(labels(raceGroups(many, '2160p', 'auto', 3))).toEqual([['4k-0', '4k-1', '4k-2'], ['4k-3', '4k-4']])
+  })
+
+  it('leaves the automatic quality as it was', () => {
+    expect(labels(raceGroups(queue, 'auto', 'dubbed', 3))).toEqual([
+      ['4k-dub', '1080-dub', '1080-dub-2'], ['4k-original', '1080-original'],
+    ])
   })
 })

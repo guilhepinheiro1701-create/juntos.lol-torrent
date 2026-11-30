@@ -1,4 +1,4 @@
-import { raceQueue, rankStreams } from '../catalog/autoPick'
+import { raceGroups, raceQueue, rankStreams } from '../catalog/autoPick'
 import type { TitlePick } from '../catalog/MetaDetails'
 import { isForeignDual, parseStreams, type CatalogStream, type StreamTarget } from '../catalog/streams'
 import { fetchSwarmHealth } from '../catalog/swarmHealth'
@@ -169,25 +169,19 @@ export async function startTitle(
     const queue = raceQueue(ranked, live).filter((stream) => stream.location.kind === 'torrent')
     if (queue.length === 0) throw new NoSourcesError()
 
-    // Dublado escolhido nas configuracoes: so fontes com audio em portugues
-    // disputam primeiro. Antes elas entravam na mesma turma das outras e
-    // ganhava quem respondesse antes - um 4K em ingles, por exemplo.
-    const isPt = (stream: CatalogStream) => stream.languages.includes('🇧🇷')
-    const groups = settings.language === 'dubbed'
-      ? [queue.filter(isPt), queue.filter((stream) => !isPt(stream))]
-      : settings.language === 'original'
-        ? [queue.filter((stream) => !isPt(stream)), queue.filter(isPt)]
-        : [queue]
+    // O idioma e a qualidade das configuracoes disputam antes dos outros.
+    const groups = raceGroups(queue, settings.quality, settings.language, RACE_SIZE, live)
 
     let round = 0
     for (const group of groups) {
+      const lastGroup = group === groups[groups.length - 1]
       const picks = group.slice(0, 9).map(toPick)
       for (let start = 0; start < picks.length && !opened; start += RACE_SIZE) {
         const batch = picks.slice(start, start + RACE_SIZE)
         onStage(round > 0 ? 'retry' : 'connect', batch.map((pick) => describe(pick.stream)).join('  ·  '))
         round += 1
         try {
-          const won = await raceOpen(batch, signal, batch.length === 1 && start + RACE_SIZE >= picks.length ? undefined : RACE_LISTING_MS, () => undefined)
+          const won = await raceOpen(batch, signal, lastGroup && batch.length === 1 && start + RACE_SIZE >= picks.length ? undefined : RACE_LISTING_MS, () => undefined)
           opened = won.opened
           used = won.pick
         } catch (error) {
@@ -199,7 +193,8 @@ export async function startTitle(
     }
   }
   if (!opened || !used) throw lastError ?? new NoSourcesError()
-  onStage('open')
+  // Ate aqui a tela mostrava todas as que disputavam; agora, so a que abriu.
+  onStage('open', describe(used.stream))
   let room
   try {
     room = await createRoomAndUploadTorrent(opened, '')
