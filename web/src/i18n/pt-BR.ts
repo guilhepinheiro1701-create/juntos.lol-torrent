@@ -218,6 +218,7 @@ export const ptBR: Record<string, string> = {
   'recent.remove': 'Remover dos recentes',
   'recent.emptyTitle': 'Nada por aqui ainda',
   'recent.emptyHint': 'O que você assistir aparece aqui, com o ponto exato onde parou.',
+  'server.offline': 'Sem conexão com o servidor. Reconectando…',
   'update.available': 'Atualização disponível',
   'update.short': 'Atualizar',
   'update.title': 'Tem versão nova do juntos.lol',

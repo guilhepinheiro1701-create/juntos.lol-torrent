@@ -369,6 +369,12 @@ h1, h2, p { margin: 0; }
   animation: tv-rise 250ms ease both;
 }
 
+.tv-offline {
+  position: absolute; top: 36px; left: 50%; width: 1000px; margin-left: -500px; z-index: 79;
+  padding: 20px 32px; border-radius: 16px; background: rgba(24, 27, 38, 0.97); border: 2px solid #ffb347;
+  font-size: 27px; text-align: center;
+}
+
 /* ---------- player ---------- */
 .tvp { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: #000; overflow: hidden; }
 .tvp-video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; object-fit: contain; }

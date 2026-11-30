@@ -5,12 +5,20 @@ import { checkForUpdate, REPO_URL, type UpdateInfo } from '../update'
 
 type Translate = (key: string) => string
 
+/**
+ * Atualizar o servidor e rodar o atualizar no computador dele. De outro
+ * aparelho, ou com o servidor no Umbrel, o aviso pediria o impossivel — e o
+ * proprio site ja se atualiza com o servidor (serverWatch).
+ */
+const onServerComputer = () => ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+
 /** A pilula "Atualizacao disponivel" no cabecalho, e o que fazer para atualizar. */
 export function UpdateNotice({ t }: { t: Translate }) {
   const [info, setInfo] = useState<UpdateInfo | null>(null)
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
+    if (!onServerComputer()) return
     let cancelled = false
     const timer = window.setTimeout(() => {
       void checkForUpdate().then((value) => { if (!cancelled) setInfo(value) })

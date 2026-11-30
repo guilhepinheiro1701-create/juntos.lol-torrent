@@ -33,7 +33,7 @@
 </div>
 <div class="screen" id="failed">
   <div class="brand">juntos</div>
-  <div class="msg">Não encontrei o servidor em <b id="where2"></b>.<br>Ligue o PC, rode <b>start.bat</b> e confira se a TV está no mesmo Wi-Fi.</div>
+  <div class="msg">O servidor não respondeu em <b id="where2"></b>.<br>Ele pode estar dormindo. Vou conectar assim que ele acordar.<br>Se não conectar, confira se o servidor está ligado e na mesma rede da TV.</div>
   <div class="row">
     <button class="btn" id="retry">Tentar de novo</button>
     <button class="btn" id="edit">Mudar endereço</button>
@@ -48,7 +48,7 @@
   </div>
 </div>
 <div class="screen" id="editor">
-  <div class="msg">Endereço do PC (aparece quando você roda <b>start.bat</b>)</div>
+  <div class="msg">Endereço do servidor do juntos (por exemplo, 192.168.0.219:8099)</div>
   <div class="addr" id="typed"></div>
   <div class="pad" id="pad"></div>
   <div class="row">
@@ -90,30 +90,55 @@
     try { tizen.application.getCurrentApplication().exit(); } catch (e) { window.close(); }
   }
 
+  // Cada tentativa tem um numero: ao sair da tela de conexao, as respostas
+  // que ainda chegarem das antigas sao ignoradas.
+  var attempt = 0;
+  var again = 0;
+  function stopTrying() { attempt++; clearTimeout(again); }
+
+  // Uma imagem do servidor como sonda: nao depende de CORS nem da politica
+  // de rede do widget para XHR.
+  function probe(onFail) {
+    var mine = ++attempt;
+    var img = new Image();
+    var timer = setTimeout(fail, 8000);
+    function fail() {
+      clearTimeout(timer);
+      if (mine !== attempt) return;
+      attempt++;
+      onFail();
+    }
+    img.onload = function () {
+      clearTimeout(timer);
+      if (mine !== attempt) return;
+      attempt++;
+      try { sessionStorage.setItem('juntos.opened', '1'); } catch (e) {}
+      location.href = base() + '/tv/';
+    };
+    img.onerror = fail;
+    img.src = base() + '/favicon.svg?t=' + Date.now();
+  }
+
+  // Servidor dormindo: continua tentando atras da tela, sem tirar o foco dos
+  // botoes, e entra sozinho quando ele acordar.
+  function keepTrying() {
+    clearTimeout(again);
+    again = setTimeout(function () { probe(keepTrying); }, 5000);
+  }
+
   function connect() {
+    stopTrying();
     if (!server) { openEditor(); return; }
     $('where').textContent = base();
     $('where2').textContent = base();
     show('connecting');
-    // Uma imagem do servidor como sonda: nao depende de CORS nem da politica
-    // de rede do widget para XHR.
-    var done = false;
-    var probe = new Image();
-    var timer = setTimeout(function () { if (!done) { done = true; show('failed'); } }, 8000);
-    probe.onload = function () {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      try { sessionStorage.setItem('juntos.opened', '1'); } catch (e) {}
-      location.href = base() + '/tv/';
-    };
-    probe.onerror = function () { if (done) return; done = true; clearTimeout(timer); show('failed'); };
-    probe.src = base() + '/favicon.svg?t=' + Date.now();
+    probe(function () { show('failed'); keepTrying(); });
   }
 
   // Editor de endereco com o controle: digitos, ponto e apagar.
   var typed = '';
   function openEditor() {
+    stopTrying();
     typed = server;
     $('typed').textContent = typed || '192.168.';
     if (!typed) typed = '192.168.';

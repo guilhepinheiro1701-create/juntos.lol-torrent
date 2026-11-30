@@ -18,6 +18,10 @@ O app fica em Apps, com ícone, e abre direto em tela cheia.
 3. Na primeira vez, o script baixa a ferramenta oficial do Tizen dentro do Docker (uns 300 MB). Em seguida empacota o app, assina com um certificado só seu e o instala na TV pela rede.
 4. Na TV, abra **Home › Apps › juntos**.
 
+**Atualizações:** as telas vêm do servidor, então chegam sozinhas: ao abrir o app ou, se ele já estiver aberto, depois de 1 minuto parado no catálogo. Nunca durante um filme. Só mudanças na tela de conexão pedem o `instalar-tv.bat` de novo.
+
+**Servidor dormindo:** o app continua tentando e conecta sozinho quando ele acordar.
+
 O app da TV abre o Umbrel, `192.168.0.219:8099`. Para outro servidor: `instalar-tv.ps1 -Servidor IP:8099`. Reinstalar com outro endereço substitui o que a TV tinha guardado. Se o IP do Umbrel mudar, o app pede o endereço novo na própria TV; para evitar, reserve o IP do Umbrel no roteador.
 
 ## Jeito 2: sem instalar nada

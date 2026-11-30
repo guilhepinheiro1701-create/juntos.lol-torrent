@@ -218,6 +218,7 @@ export const en: Record<string, string> = {
   'recent.remove': 'Remove from recent',
   'recent.emptyTitle': 'Nothing here yet',
   'recent.emptyHint': 'What you watch shows up here, with the exact spot where you stopped.',
+  'server.offline': 'Lost the connection to the server. Reconnecting…',
   'update.available': 'Update available',
   'update.short': 'Update',
   'update.title': 'A new version of juntos.lol is out',

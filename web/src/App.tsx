@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { CodecSupportNotice } from './components/CodecSupport'
+import { ServerStatus } from './components/ServerStatus'
 
 const Home = lazy(() => import('./pages/Home').then((module) => ({ default: module.Home })))
 const RoomPage = lazy(() => import('./pages/Room').then((module) => ({ default: module.RoomPage })))
@@ -9,6 +10,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <CodecSupportNotice />
+      <ServerStatus />
       <Suspense fallback={null}>
         <Routes>
           <Route path="/" element={<Home />} />

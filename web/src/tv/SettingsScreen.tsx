@@ -57,7 +57,7 @@ export function SettingsScreen({ active }: { active: boolean }) {
         </section>
         <section className="tv-setting">
           <h2>Sobre</h2>
-          <p>Conectado ao servidor em <b>{location.host}</b>. O PC com o servidor precisa estar ligado e na mesma rede da TV.</p>
+          <p>Conectado ao servidor em <b>{location.host}</b>. Ele precisa estar ligado e na mesma rede da TV. As atualizações chegam sozinhas.</p>
           <div className="tv-setting-options" data-row>
             <button type="button" data-focus className="tv-chip" onClick={() => location.reload()}>Recarregar o app</button>
           </div>

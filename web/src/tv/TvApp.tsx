@@ -12,6 +12,7 @@ import { NoSourcesError, episodeName, prefetchSources, startTitle, type StartSta
 import { meta as loadMeta } from './data'
 import { episodeLabel, isFinished, type RecentEntry } from '../recents'
 import type { TitlePick } from '../catalog/MetaDetails'
+import { watchServer } from '../serverWatch'
 import { TvPlayer } from './TvPlayer'
 import { Icon, Img, Spinner } from './ui'
 
@@ -84,7 +85,7 @@ function nextEpisode(detail: MetaDetail, video: MetaVideo): MetaVideo | undefine
 function errorMessage(error: unknown): string {
   if (error instanceof NoSourcesError) return 'Nenhuma fonte disponível para este título agora. Tente outro título ou mais tarde.'
   if (isTorrentError(error)) return translate('pt-BR', torrentErrorKey(error))
-  return 'Não foi possível abrir este título. Confira se o PC com o servidor está ligado e tente de novo.'
+  return 'Não foi possível abrir este título. Confira se o servidor do juntos está ligado e tente de novo.'
 }
 
 export function TvApp() {
@@ -94,6 +95,7 @@ export function TvApp() {
   const [starting, setStarting] = useState<Starting | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [confirmExit, setConfirmExit] = useState(false)
+  const [online, setOnline] = useState(true)
   const toastTimer = useRef(0)
   const navRef = useRef<HTMLElement>(null)
 
@@ -270,6 +272,12 @@ export function TvApp() {
 
   const baseOnTop = layers.length === 0 && !starting && !confirmExit
 
+  // Versao nova no servidor entra sozinha, mas so com a TV parada no
+  // catalogo: nunca com algo aberto, nem no meio de uma busca digitada.
+  const canReloadRef = useRef(false)
+  canReloadRef.current = baseOnTop && section !== 'search'
+  useEffect(() => watchServer({ page: '/tv/', canReload: () => canReloadRef.current, onOnline: setOnline }), [])
+
   return (
     <div className="tv-app">
       <div className={`tv-base${layers.length > 0 ? ' is-covered' : ''}`} data-layer-top={baseOnTop ? true : undefined}>
@@ -353,6 +361,7 @@ export function TvApp() {
         </div>
       ) : null}
 
+      {!online && !playerOn ? <div className="tv-offline" role="status">Sem conexão com o servidor do juntos. Reconectando…</div> : null}
       {toast ? <div className="tv-toast" role="status">{toast}</div> : null}
     </div>
   )
