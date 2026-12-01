@@ -374,16 +374,30 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
       const video = videoRef.current
       if (!gate || !video || userPausedRef.current) return
       const ahead = bufferedAhead(video)
-      const nearEnd = Number.isFinite(video.duration) && video.duration - video.currentTime < gate.goal + 1
+      // Com o filme ainda sendo preparado, video.duration e so o fim do que ja
+      // ficou pronto: tratar isso como o fim do filme abria a espera na hora.
+      const details = hlsRef.current?.latestLevelDetails
+      const complete = hlsRef.current ? details?.live === false : Number.isFinite(video.duration)
+      const nearEnd = (complete && video.duration - video.currentTime < gate.goal + 1)
+        || (durationRef.current > 0 && durationRef.current - absRef.current() < (gate.goal + 1) * 1000)
       if (ahead >= gate.goal || nearEnd || performance.now() - gate.since > 25_000) {
         gateRef.current = null
         setWaiting(false)
-        // Se o navegador recusar tocar sozinho, mostra como pausado (OK toca).
-        void video.play().catch(() => { userPausedRef.current = true; setPaused(true) })
+        void video.play().catch((error: unknown) => {
+          // Um novo engasgo, ou o video sendo refeito, interrompe o play: isso
+          // nao e uma pausa de quem assiste, e o filme volta sozinho.
+          if (error instanceof DOMException && error.name === 'AbortError') {
+            if (!gateRef.current && !userPausedRef.current) armGate(gate.goal)
+            return
+          }
+          // Se o navegador recusar tocar sozinho, mostra como pausado (OK toca).
+          userPausedRef.current = true
+          setPaused(true)
+        })
       }
     }, 250)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [armGate])
 
   useEffect(() => {
     const video = videoRef.current
