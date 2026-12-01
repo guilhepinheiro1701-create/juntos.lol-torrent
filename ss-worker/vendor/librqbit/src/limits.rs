@@ -1,10 +1,22 @@
 use arc_swap::ArcSwapOption;
-use governor::DefaultDirectRateLimiter as RateLimiter;
 use governor::Quota;
+use governor::clock::{Clock, MonotonicClock};
+use governor::middleware::NoOpMiddleware;
+use governor::state::{InMemoryState, NotKeyed};
 use serde::Deserialize;
 use serde::Serialize;
 use std::num::NonZeroU32;
 use std::sync::Arc;
+
+// juntos: governor's default clock (quanta) reads the CPU counter, which starts
+// over when the computer sleeps. The limiter would then hold every request until
+// the counter passed its old value, hours later. The system clock never goes back.
+type RateLimiter = governor::RateLimiter<
+    NotKeyed,
+    InMemoryState,
+    MonotonicClock,
+    NoOpMiddleware<<MonotonicClock as Clock>::Instant>,
+>;
 
 #[derive(Default, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LimitsConfig {
@@ -20,7 +32,10 @@ struct Limit {
 impl Limit {
     fn new_inner(bps: Option<NonZeroU32>) -> Option<Arc<RateLimiter>> {
         let bps = bps?;
-        Some(Arc::new(RateLimiter::direct(Quota::per_second(bps))))
+        Some(Arc::new(RateLimiter::direct_with_clock(
+            Quota::per_second(bps),
+            MonotonicClock,
+        )))
     }
 
     fn new(bps: Option<NonZeroU32>) -> Self {
