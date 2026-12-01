@@ -6,10 +6,10 @@
  */
 :root {
   --bg: #07080c;
-  --panel: #12141c;
+  --panel: #141722;
   --text: #f5f6fa;
-  --muted: #a7acbb;
-  --dim: #6d7383;
+  --muted: #b3b8c6;
+  --dim: #8a90a1;
   --accent: #4f8cff;
   --accent-2: #8b5cff;
   --ring: #ffffff;
@@ -53,9 +53,37 @@ h1, h2, p { margin: 0; }
 .tv-icon { display: block; flex: none; }
 
 /* ---------- imagens ---------- */
-.tv-img { opacity: 0; transition: opacity 250ms ease; }
+.tv-img { opacity: 0; transition: opacity 160ms ease; }
 .tv-img.is-in { opacity: 1; }
-.tv-img-missing { background: linear-gradient(135deg, #1b1f2b, #0f1118); }
+.tv-img-missing { background: linear-gradient(160deg, #20242f, #12141c); }
+/* A arte nova entra por cima da anterior (Backdrop.tsx): so opacidade. */
+.tv-backdrop {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;
+  /* Sem `both`: ao acabar, a arte volta para a camada do fundo. Presa numa
+     camada propria, ela era composta de novo a cada cartao que se mexe. */
+  animation: tv-backdrop-in 220ms ease-out;
+}
+@keyframes tv-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+/* Logotipo ou nome, sempre na mesma altura e apoiado embaixo. */
+.tv-title-art { display: flex; align-items: flex-end; }
+.tv-title-art img { display: block; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.6)); }
+.tv-title-art h1 {
+  font-weight: 800; line-height: 1.04; letter-spacing: -1px; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 4px;
+}
+.tv-title-art.is-hero { height: 190px; width: 800px; }
+.tv-title-art.is-hero img { max-width: 600px; max-height: 180px; }
+.tv-title-art.is-hero h1 { font-size: 72px; }
+.tv-title-art.is-details { height: 210px; width: 900px; }
+.tv-title-art.is-details img { max-width: 680px; max-height: 210px; }
+.tv-title-art.is-details h1 { font-size: 84px; }
+.tv-clock {
+  position: absolute; top: 48px; right: 64px; z-index: 5;
+  font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.86);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+}
+/* Trocar de secao ou abrir um titulo: so aparecer. */
+.tv-section, .tv-layer { animation: tv-backdrop-in 200ms ease-out; }
 
 .tv-spinner {
   width: 64px; height: 64px;
@@ -83,34 +111,33 @@ h1, h2, p { margin: 0; }
 /* O fundo do menu aberto e uma camada propria que so muda de opacidade: nada
    de animar largura (que refaz o layout da tela inteira a cada quadro). */
 .tv-nav::before {
-  content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 120px;
-  background: linear-gradient(90deg, rgba(7, 8, 12, 0.92) 0%, rgba(7, 8, 12, 0.6) 70%, rgba(7, 8, 12, 0) 100%);
+  content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 160px;
+  background: linear-gradient(90deg, rgba(7, 8, 12, 0.97) 0%, rgba(7, 8, 12, 0.97) 54%, rgba(7, 8, 12, 0) 100%);
 }
 .tv-nav::after {
-  content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 640px; opacity: 0;
-  background: linear-gradient(90deg, rgba(7, 8, 12, 0.98) 0%, rgba(7, 8, 12, 0.94) 55%, rgba(7, 8, 12, 0) 100%);
+  content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 1000px; opacity: 0;
+  background: linear-gradient(90deg, rgba(7, 8, 12, 0.98) 0%, rgba(7, 8, 12, 0.96) 50%, rgba(7, 8, 12, 0) 100%);
   transition: opacity 180ms ease;
 }
 .tv-nav:focus-within::after { opacity: 1; }
 .tv-nav > * { position: relative; z-index: 1; pointer-events: auto; }
 .tv-nav-brand {
-  font-size: 30px; font-weight: 800; letter-spacing: -0.5px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  height: 40px; width: 300px; overflow: hidden; white-space: nowrap;
+  font-size: 38px; font-weight: 800; letter-spacing: -1px; line-height: 52px; color: #fff;
+  height: 56px; width: 300px; overflow: hidden; white-space: nowrap;
 }
 .tv-nav-mark { display: inline-block; width: 60px; text-align: center; }
+.tv-nav-word { padding-left: 14px; }
 .tv-nav-word { display: none; }
 .tv-nav:focus-within .tv-nav-mark { display: none; }
 .tv-nav:focus-within .tv-nav-word { display: inline; }
-.tv-nav-items { margin-top: 170px; }
+.tv-nav-items { margin-top: 150px; }
 .tv-nav-item {
   position: relative;
   display: flex; align-items: center;
   height: 72px; width: 410px;
   margin-bottom: 14px;
   padding: 0 12px;
-  border-radius: 14px;
+  border-radius: 16px;
   color: var(--dim);
   white-space: nowrap; overflow: hidden;
   transition: background 120ms ease, color 120ms ease;
@@ -119,9 +146,11 @@ h1, h2, p { margin: 0; }
 .tv-nav-item:focus { background: #fff; color: #000; }
 .tv-nav-label { margin-left: 26px; font-size: 30px; font-weight: 600; opacity: 0; transition: opacity 180ms ease; }
 .tv-nav:focus-within .tv-nav-label { opacity: 1; }
+/* Onde a pessoa esta: um traco na borda do menu, que nao briga com o foco. */
 .tv-nav-item.is-on::after {
-  content: ''; position: absolute; left: 27px; bottom: 6px; width: 6px; height: 6px; border-radius: 3px; background: var(--accent);
+  content: ''; position: absolute; left: 0; top: 18px; bottom: 18px; width: 5px; border-radius: 3px; background: #fff;
 }
+.tv-nav-item.is-on:focus::after { background: transparent; }
 
 /* ---------- inicio / filmes / series ---------- */
 .tv-browse { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; }
@@ -129,7 +158,7 @@ h1, h2, p { margin: 0; }
 .tv-hero-art {
   position: absolute; top: 0; right: 0;
   width: 1500px; height: 844px;
-  object-fit: cover;
+  overflow: hidden;
 }
 .tv-hero-shade {
   position: absolute; top: 0; left: 0; right: 0; bottom: 0;
@@ -138,19 +167,18 @@ h1, h2, p { margin: 0; }
     linear-gradient(0deg, var(--bg) 26%, rgba(7, 8, 12, 0.7) 44%, rgba(7, 8, 12, 0) 70%);
 }
 .tv-hero-info {
-  position: absolute; left: var(--left); top: 110px; width: 860px;
-  animation: tv-rise 380ms ease both;
+  position: absolute; left: var(--left); top: 84px; width: 800px;
+  animation: tv-rise 220ms ease-out;
 }
-.tv-hero-title { font-size: 76px; font-weight: 800; line-height: 1.02; letter-spacing: -1px; max-height: 160px; overflow: hidden; }
-.tv-hero-logo { display: block; max-width: 620px; max-height: 190px; object-fit: contain; object-position: left bottom; }
 .tv-hero-text {
-  margin-top: 22px; font-size: 27px; line-height: 1.45; color: #d9dce5;
-  max-height: 118px; overflow: hidden;
+  margin-top: 20px; font-size: 27px; line-height: 1.45; color: #e3e6ee;
+  max-width: 760px; max-height: 118px; overflow: hidden;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
 }
 
-.tv-facts { display: flex; align-items: center; flex-wrap: wrap; margin-top: 22px; font-size: 26px; color: var(--muted); }
-.tv-facts > * { margin-right: 26px; }
+.tv-facts { display: flex; align-items: center; flex-wrap: nowrap; height: 44px; margin-top: 24px; font-size: 26px; font-weight: 600; color: #d5d9e4; white-space: nowrap; }
+.tv-facts > * { margin-right: 28px; }
+.tv-facts > *:last-child { margin-right: 0; overflow: hidden; text-overflow: ellipsis; }
 .tv-genres { margin-top: 12px; font-size: 25px; color: var(--muted); }
 
 .tv-age {
@@ -174,7 +202,8 @@ h1, h2, p { margin: 0; }
 .tv-rows-end { height: 600px; }
 
 .tv-row { margin-bottom: 18px; }
-.tv-row-title { font-size: 32px; font-weight: 700; margin: 0 0 4px 0; color: #e9ebf1; }
+/* A fileira em uso fica clara; as outras recuam. */
+.tv-row-title { font-size: 31px; font-weight: 700; letter-spacing: -0.2px; margin: 0 0 4px 0; color: var(--dim); }
 .tv-row-clip { margin-left: -24px; padding: 22px 0 26px 24px; overflow: hidden; }
 .tv-row-track {
   display: flex; white-space: nowrap;
@@ -197,7 +226,9 @@ h1, h2, p { margin: 0; }
 .tv-poster-img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
 .tv-poster-name { position: absolute; left: 16px; right: 16px; bottom: 18px; font-size: 24px; font-weight: 700; white-space: normal; }
 
-.tv-skeleton { flex: none; border-radius: 12px; background: #151823; }
+.tv-skeleton { flex: none; border-radius: 12px; background: linear-gradient(160deg, #20242f, #12141c); }
+/* So a primeira fileira pulsa: cada cartao animado e uma camada na GPU. */
+.tv-row.is-first .tv-skeleton { animation: tv-pulse 1.6s ease-in-out infinite; }
 .tv-top10.tv-skeleton { width: 340px; height: 333px; }
 
 .tv-top10 { width: 340px; height: 333px; display: flex; align-items: flex-end; }
@@ -223,10 +254,10 @@ h1, h2, p { margin: 0; }
   opacity: 0; transition: opacity 150ms ease;
 }
 .tv-card:focus .tv-wide-play { opacity: 1; }
-.tv-wide-name { position: absolute; left: 18px; right: 18px; bottom: 22px; font-size: 25px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-wide-name { position: absolute; left: 18px; right: 18px; bottom: 30px; font-size: 25px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tv-wide-name small { display: block; font-size: 21px; font-weight: 500; color: var(--muted); margin-top: 2px; }
-.tv-wide-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; background: rgba(255, 255, 255, 0.25); }
-.tv-wide-bar > span { display: block; height: 100%; background: var(--accent); }
+.tv-wide-bar { position: absolute; left: 18px; right: 18px; bottom: 12px; height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.3); }
+.tv-wide-bar > span { display: block; height: 100%; background: #fff; }
 
 /* ---------- botoes ---------- */
 .tv-actions { display: flex; align-items: center; margin-top: 36px; }
@@ -264,17 +295,15 @@ h1, h2, p { margin: 0; }
 
 /* ---------- detalhes ---------- */
 .tv-details { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; background: var(--bg); }
-.tv-details-art { position: absolute; top: 0; right: 0; width: 1600px; height: 900px; object-fit: cover; }
+.tv-details-art { position: absolute; top: 0; right: 0; width: 1600px; height: 900px; overflow: hidden; }
 .tv-details-shade {
   position: absolute; top: 0; left: 0; right: 0; bottom: 0;
   background:
     linear-gradient(90deg, var(--bg) 14%, rgba(7, 8, 12, 0.9) 32%, rgba(7, 8, 12, 0.35) 60%, rgba(7, 8, 12, 0.1) 80%),
     linear-gradient(0deg, var(--bg) 14%, rgba(7, 8, 12, 0) 55%);
 }
-.tv-details-scroll { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; padding: 120px 0 0 120px; }
-.tv-details-top { width: 1000px; min-height: 800px; animation: tv-rise 380ms ease both; }
-.tv-details-title { font-size: 84px; font-weight: 800; line-height: 1.02; letter-spacing: -1px; }
-.tv-details-logo { display: block; max-width: 680px; max-height: 210px; object-fit: contain; object-position: left bottom; }
+.tv-details-scroll { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; padding: 96px 0 0 120px; }
+.tv-details-top { width: 1000px; min-height: 824px; animation: tv-rise 220ms ease-out; }
 .tv-details-text { margin-top: 34px; font-size: 28px; line-height: 1.5; color: #dadde6; max-width: 920px; max-height: 210px; overflow: hidden; }
 .tv-details-cast { margin-top: 14px; font-size: 24px; color: var(--muted); max-width: 920px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tv-details-cast b { color: #c5c9d4; font-weight: 600; }
@@ -302,7 +331,7 @@ h1, h2, p { margin: 0; }
 }
 .tv-search-field > span { margin-left: 16px; overflow: hidden; text-overflow: ellipsis; }
 .tv-search-field.is-empty > span { color: var(--dim); }
-.tv-caret { width: 3px; height: 40px; background: var(--accent); margin-left: 4px; animation: tv-pulse 1s ease infinite; }
+.tv-caret { width: 3px; height: 40px; background: #fff; margin-left: 4px; animation: tv-pulse 1s ease infinite; }
 .tv-keyboard { margin-top: 30px; }
 .tv-keyboard-line { display: flex; margin-bottom: 10px; }
 .tv-key {
@@ -315,11 +344,12 @@ h1, h2, p { margin: 0; }
 .tv-key.is-wide .tv-icon { margin-right: 10px; }
 .tv-key.is-full { width: 542px; font-size: 26px; text-transform: none; }
 .tv-key:focus { background: #fff; color: #000; transform: scale(1.08); }
-.tv-search-results { flex: 1; overflow: hidden; height: 1000px; padding-top: 4px; }
+.tv-search-results { flex: 1; overflow: hidden; height: 1000px; margin-left: -50px; padding: 24px 0 0 50px; }
 .tv-grid { margin-top: 10px; }
 .tv-grid-line { display: flex; padding: 20px 0 20px 4px; }
 .tv-grid-line > * { margin-right: 26px; }
-.tv-search .tv-poster { width: 180px; height: 270px; }
+.tv-search .tv-poster { width: 200px; height: 300px; }
+.tv-search .tv-row { margin-bottom: 40px; }
 .tv-continue .tv-wide { width: 400px; height: 225px; }
 .tv-continue-title { margin: 34px 0 0; font-size: 36px; font-weight: 700; color: var(--muted); }
 .tv-continue-end { height: 500px; }
@@ -327,9 +357,9 @@ h1, h2, p { margin: 0; }
 /* ---------- paginas (lista, configuracoes) ---------- */
 .tv-page { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; }
 .tv-page-scroll { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; padding: 80px 0 0 var(--left); }
-.tv-page-title { font-size: 56px; font-weight: 800; margin-bottom: 20px; }
-.tv-setting { margin-top: 44px; max-width: 1300px; }
-.tv-setting h2 { font-size: 34px; font-weight: 700; }
+.tv-page-title { font-size: 56px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 20px; }
+.tv-setting { margin-top: 24px; width: 1400px; padding: 30px 36px 24px; border-radius: 20px; background: rgba(255, 255, 255, 0.05); }
+.tv-setting h2 { font-size: 32px; font-weight: 700; }
 .tv-setting p { margin-top: 10px; font-size: 25px; color: var(--muted); line-height: 1.45; }
 .tv-setting p b { color: #fff; }
 .tv-setting-options { display: flex; margin-top: 22px; padding: 6px 0; }
@@ -337,18 +367,28 @@ h1, h2, p { margin: 0; }
 
 /* ---------- abrindo um titulo ---------- */
 .tv-starting, .tvp-gate { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--bg); }
-.tv-starting-art, .tvp-gate-art { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
-.tv-starting-shade, .tvp-gate-shade { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(7, 8, 12, 0.78); }
+.tv-starting-art, .tvp-gate-art { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden; }
+/* A espera parece o comeco do filme: a arte inteira, e o texto no pe dela. */
+.tv-starting-shade, .tvp-gate-shade {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  background:
+    linear-gradient(0deg, rgba(7, 8, 12, 0.97) 6%, rgba(7, 8, 12, 0.72) 38%, rgba(7, 8, 12, 0.12) 78%),
+    linear-gradient(90deg, rgba(7, 8, 12, 0.7) 0%, rgba(7, 8, 12, 0) 65%);
+}
 .tv-starting-body, .tvp-gate-body {
   position: absolute; top: 0; left: 0; right: 0; bottom: 0;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
-  animation: tv-rise 300ms ease both;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end;
+  padding: 0 120px 92px;
+  animation: tv-rise 260ms ease-out both;
 }
-.tv-starting-body h1, .tvp-gate-body h1 { font-size: 64px; font-weight: 800; max-width: 1400px; margin-bottom: 12px; }
-.tv-starting-sub, .tvp-gate-sub { font-size: 30px; color: var(--muted); margin-bottom: 40px; }
-.tv-starting-body .tv-spinner, .tvp-gate-body .tv-spinner { margin-top: 30px; }
-.tv-starting-stage { margin-top: 34px; font-size: 32px; font-weight: 600; }
-.tvp-gate-error { margin-top: 30px; font-size: 32px; color: #ffb4b4; max-width: 1200px; line-height: 1.4; }
+/* Sem porcentagem: ninguem sabe quanto falta. So transform, que e barato. */
+.tv-progress { width: 620px; height: 6px; margin-top: 34px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.22); }
+.tv-progress > span { display: block; width: 40%; height: 100%; border-radius: 3px; background: #fff; animation: tv-progress 1.5s ease-in-out infinite; }
+@keyframes tv-progress { from { transform: translate3d(-100%, 0, 0); } to { transform: translate3d(250%, 0, 0); } }
+.tv-starting-body h1, .tvp-gate-body h1 { font-size: 76px; font-weight: 800; line-height: 1.06; letter-spacing: -1px; max-width: 1400px; margin-bottom: 12px; text-shadow: 0 4px 30px rgba(0, 0, 0, 0.6); }
+.tv-starting-sub, .tvp-gate-sub { font-size: 32px; color: #d5d9e4; }
+.tv-starting-stage { margin-top: 24px; font-size: 32px; font-weight: 600; }
+.tvp-gate-error { margin-top: 26px; font-size: 32px; color: #ffb4b4; max-width: 1200px; line-height: 1.4; }
 
 /* ---------- trailer ---------- */
 .tv-trailer { background: #000; z-index: 30; }
@@ -421,9 +461,8 @@ h1, h2, p { margin: 0; }
 .tvp-bar > div { position: absolute; top: 0; bottom: 0; border-radius: inherit; }
 .tvp-bar-produced { background: rgba(255, 255, 255, 0.18); }
 .tvp-bar-buffered { background: rgba(255, 255, 255, 0.45); }
-.tvp-bar-fill { left: 0; background: #e5e7ee; }
-.tvp-bar-row.is-active .tvp-bar-fill { background: var(--accent); }
-.tvp-bar-ghost { background: rgba(79, 140, 255, 0.45); }
+.tvp-bar-fill { left: 0; background: #fff; }
+.tvp-bar-ghost { background: rgba(255, 255, 255, 0.55); }
 .tvp-bar .tvp-bar-knob {
   top: 50%; bottom: auto; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
   background: #fff; transform: scale(0.7); transition: transform 150ms ease;
@@ -453,7 +492,7 @@ h1, h2, p { margin: 0; }
   border: 2px solid rgba(255, 255, 255, 0.15);
   animation: tv-rise 250ms ease both;
 }
-.tvp-next-label { display: block; font-size: 22px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+.tvp-next-label { display: block; font-size: 24px; color: var(--muted); font-weight: 600; }
 .tvp-next strong { display: block; margin-top: 8px; font-size: 32px; }
 .tvp-next-bar { display: block; height: 6px; margin-top: 18px; border-radius: 3px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
 .tvp-next-bar span { display: block; height: 100%; background: #fff; transition: width 500ms linear; }
@@ -471,7 +510,7 @@ h1, h2, p { margin: 0; }
   font-size: 27px; font-weight: 600; color: #cfd3dd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   transition: background 120ms ease, color 120ms ease, transform 120ms ease;
 }
-.tvp-option.is-on { color: #fff; background: rgba(79, 140, 255, 0.3); }
+.tvp-option.is-on { color: #fff; background: rgba(255, 255, 255, 0.18); }
 .tvp-option.is-on::before { content: '✓ '; }
 .tvp-option:focus { background: #fff; color: #000; transform: scale(1.04); }
 .tvp-gate .tvp-hint { margin-top: 28px; }
@@ -485,9 +524,9 @@ h1, h2, p { margin: 0; }
 .tv-scroll-inner { position: relative; transition: transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1); }
 
 .tvp-menu-note { font-size: 21px !important; line-height: 1.4; margin-top: 6px !important; max-width: 340px; }
-.tv-starting-info { margin-top: 14px; font-size: 24px; color: var(--muted); max-width: 1300px; }
+.tv-starting-info { margin-top: 10px; min-height: 34px; font-size: 24px; line-height: 34px; color: var(--muted); max-width: 1300px; }
 .tv-poster-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 6px; border-radius: 3px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
-.tv-poster-bar > span { display: block; height: 100%; background: var(--accent); }
+.tv-poster-bar > span { display: block; height: 100%; background: #fff; }
 
 /* ======================================================================
    Efeitos: luz ambiente, brilho no foco, vidro e hover.
@@ -513,16 +552,14 @@ h1, h2, p { margin: 0; }
 .tv-card:focus { will-change: transform; }
 .tv-hero-shade {
   background:
-    linear-gradient(90deg, rgba(7, 8, 12, 0.92) 16%, rgba(7, 8, 12, 0.72) 34%, rgba(7, 8, 12, 0.15) 62%, rgba(7, 8, 12, 0) 80%),
+    linear-gradient(90deg, rgba(7, 8, 12, 0.94) 18%, rgba(7, 8, 12, 0.82) 36%, rgba(7, 8, 12, 0.34) 56%, rgba(7, 8, 12, 0) 78%),
     linear-gradient(0deg, rgba(7, 8, 12, 0.96) 24%, rgba(7, 8, 12, 0.55) 44%, rgba(7, 8, 12, 0) 70%);
 }
 .tv-details-shade {
   background:
     linear-gradient(90deg, rgba(7, 8, 12, 0.93) 14%, rgba(7, 8, 12, 0.8) 32%, rgba(7, 8, 12, 0.3) 60%, rgba(7, 8, 12, 0.08) 80%),
-    linear-gradient(0deg, rgba(7, 8, 12, 0.95) 14%, rgba(7, 8, 12, 0) 55%);
+    linear-gradient(0deg, rgba(7, 8, 12, 0.99) 17%, rgba(7, 8, 12, 0) 58%);
 }
-.tv-hero-title, .tv-details-title { text-shadow: 0 4px 30px rgba(0, 0, 0, 0.55); }
-.tv-hero-logo, .tv-details-logo { filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.55)); }
 
 /* Foco com mola e brilho. */
 .tv-card, .tv-btn, .tv-chip, .tv-key, .tvp-ctl, .tv-nav-item {
@@ -533,7 +570,9 @@ h1, h2, p { margin: 0; }
 .tv-wide:focus,
 .tv-top10:focus .tv-top10-poster,
 .tv-episode:focus .tv-episode-thumb {
-  box-shadow: 0 0 0 4px #fff, 0 0 36px 8px var(--glow);
+  /* Um respiro escuro separa o anel da capa, mesmo nas capas claras. O
+     brilho tem a cor do proprio titulo (tintCard, em Browse.tsx). */
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 7px #fff, 0 0 32px 8px var(--glow);
 }
 .tv-top10:focus .tv-top10-rank { -webkit-text-stroke-color: #fff; text-shadow: 0 0 30px var(--glow); }
 
@@ -558,8 +597,8 @@ h1, h2, p { margin: 0; }
 .tv-chip:focus, .tv-key:focus, .tvp-ctl:focus, .tvp-option:focus { box-shadow: 0 0 30px 4px rgba(255, 255, 255, 0.25); }
 .tv-nav-item:focus { box-shadow: 0 0 34px 4px rgba(255, 255, 255, 0.22); }
 .tv-nav-item.is-on .tv-icon { filter: drop-shadow(0 0 10px var(--glow)); }
-.tv-row:focus-within .tv-row-title { color: #fff; text-shadow: 0 0 24px rgba(110, 150, 255, 0.35); }
-.tvp-bar-row.is-active .tvp-bar-fill { box-shadow: 0 0 18px rgba(79, 140, 255, 0.8); }
+.tv-row:focus-within .tv-row-title { color: #fff; }
+.tvp-bar-row.is-active .tvp-bar-fill { box-shadow: 0 0 18px rgba(255, 255, 255, 0.6); }
 .tvp-bar-row.is-active .tvp-bar-knob { box-shadow: 0 0 22px 4px rgba(255, 255, 255, 0.55); }
 .tv-spinner { box-shadow: 0 0 40px rgba(110, 150, 255, 0.25); }
 
@@ -588,7 +627,7 @@ h1, h2, p { margin: 0; }
     backdrop-filter: blur(26px) saturate(1.4);
   }
   html:not(.tv-lite) .tv-nav:focus-within::after {
-    background: linear-gradient(90deg, rgba(7, 8, 12, 0.88) 0%, rgba(7, 8, 12, 0.72) 55%, rgba(7, 8, 12, 0) 100%);
+    background: linear-gradient(90deg, rgba(7, 8, 12, 0.94) 0%, rgba(7, 8, 12, 0.88) 50%, rgba(7, 8, 12, 0) 100%);
     /* O vidro entra quando o menu acabou de abrir: desfocar o fundo a cada
        quadro da abertura e o que a fazia engasgar. */
     animation: tv-nav-glass 1ms linear 200ms 1 forwards;
@@ -599,6 +638,12 @@ h1, h2, p { margin: 0; }
     -webkit-backdrop-filter: blur(22px) saturate(1.3);
     backdrop-filter: blur(22px) saturate(1.3);
   }
+}
+
+/* O escolhido, que o vidro acima apagava. */
+html:not(.tv-lite) .tv-chip.is-on:not(:focus):not(:hover),
+html.tv-lite .tv-chip.is-on:not(:focus) {
+  background: rgba(255, 255, 255, 0.24); color: #fff; box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.85);
 }
 
 /* Mouse / ponteiro: cursor de volta, hover com o mesmo visual do foco. */
@@ -616,11 +661,17 @@ html.tv-lite .tv-top10:focus .tv-top10-poster, html.tv-lite .tv-episode:focus .t
 html.tv-lite .tv-btn:focus, html.tv-lite .tv-chip:focus, html.tv-lite .tv-key:focus, html.tv-lite .tvp-ctl:focus,
 html.tv-lite .tvp-option:focus, html.tv-lite .tv-nav-item:focus { box-shadow: none; }
 html.tv-lite .tv-poster::before, html.tv-lite .tv-wide::before, html.tv-lite .tv-top10-poster::before, html.tv-lite .tv-episode-thumb::before { display: none; }
-html.tv-lite .tv-row:focus-within .tv-row-title, html.tv-lite .tv-top10:focus .tv-top10-rank { text-shadow: none; }
-/* Espaco para o brilho do foco nao ser cortado pela faixa da fileira. */
-.tv-row-clip { padding-top: 34px; padding-bottom: 40px; margin-top: -12px; margin-bottom: -14px; }
+html.tv-lite .tv-top10:focus .tv-top10-rank { text-shadow: none; }
+/* Espaco para o brilho do foco (crescer, anel e luz: ~65px) caber inteiro na
+   faixa da fileira; as margens devolvem a altura. */
+.tv-row-clip { padding: 70px 0 76px 70px; margin: -48px 0 -50px -70px; }
+.tv-search .tv-row-clip { margin-left: -50px; padding-left: 50px; }
+/* A faixa passa por cima do titulo da fileira. */
+.tv-row-title { position: relative; z-index: 1; }
 /* Bordas que se dissolvem (a luz ambiente deixava ver onde a arte acabava). */
-.tv-hero-art, .tv-details-art {
+/* Na imagem, junto com a opacidade: no elemento de fora, cada quadro da troca
+   montava mais uma superficie do tamanho da arte. */
+.tv-hero-art > img, .tv-details-art > img {
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 22%);
   mask-image: linear-gradient(90deg, transparent 0%, #000 22%);
 }

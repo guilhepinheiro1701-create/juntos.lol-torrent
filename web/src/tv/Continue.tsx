@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { episodeLabel, formatClock, isFinished, type RecentEntry } from '../recents'
 import { focusFirst } from './focus'
-import { remainingLabel, sized } from './media'
+import { sized } from './art'
+import { cardData, entryMeta, remainingLabel } from './media'
 import { splitRecents, useRecents } from './recentList'
 import { Icon, Img } from './ui'
 
@@ -16,7 +17,7 @@ export function ContinueCard({ entry, full, onSelect, onFocusMeta }: { entry: Re
     : full && entry.durationMs > entry.positionMs ? [`parou em ${formatClock(entry.positionMs)}`, remaining]
       : full ? [`parou em ${remaining}`] : [remaining]
   return (
-    <button type="button" className="tv-card tv-wide" data-focus onClick={onSelect} onFocus={onFocusMeta}>
+    <button type="button" className="tv-card tv-wide" data-focus {...cardData(entryMeta(entry))} onClick={onSelect} onFocus={onFocusMeta}>
       <Img src={sized(entry.background, 'w780') || sized(entry.poster, 'w342')} className="tv-wide-img" />
       <span className="tv-wide-shade" />
       <span className="tv-wide-play"><Icon name={done ? 'restart' : 'play'} size={40} /></span>

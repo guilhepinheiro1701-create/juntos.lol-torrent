@@ -7,9 +7,12 @@ import type { TitlePick } from '../catalog/MetaDetails'
 import { prefetchSources } from './start'
 import { meta as loadMeta } from './data'
 import { focusElement, focusFirst } from './focus'
-import { Icon, Img, Row, Spinner } from './ui'
+import { Backdrop } from './Backdrop'
+import { readBrief } from './saved'
+import { Icon, Img, Row, Spinner, TitleArt } from './ui'
 import { Ambient } from './Ambient'
-import { ambientOf, remainingLabel, sized } from './media'
+import { sized } from './art'
+import { ambientOf, backdropOf, remainingLabel } from './media'
 
 export interface DetailsProps {
   item: CatalogMeta
@@ -93,9 +96,11 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
     }, 50)
   }
 
-  const art = sized(detail?.background || item.background, 'w1280') || sized(item.poster, 'w780')
-  const year = (detail?.releaseInfo || item.releaseInfo || '').slice(0, 4)
-  const facts = [year, detail?.runtime, detail?.imdbRating ? `★ ${detail.imdbRating}` : '', seasons.filter((n) => n > 0).length > 0 ? `${seasons.filter((n) => n > 0).length} temporada${seasons.filter((n) => n > 0).length > 1 ? 's' : ''}` : ''].filter(Boolean)
+  // O que ja se sabe do titulo aparece na hora; o resto chega com os detalhes.
+  const known = detail ?? readBrief(item.type, item.id)
+  const art = backdropOf({ background: known?.background || item.background, poster: item.poster })
+  const year = (known?.releaseInfo || item.releaseInfo || '').slice(0, 4)
+  const facts = [year, known?.runtime, known?.imdbRating ? `★ ${known.imdbRating}` : '', seasons.filter((n) => n > 0).length > 0 ? `${seasons.filter((n) => n > 0).length} temporada${seasons.filter((n) => n > 0).length > 1 ? 's' : ''}` : ''].filter(Boolean)
   const playVideo = detail?.type === 'series' ? (nextVideo ?? firstVideo) : undefined
   // As fontes do que o botao principal vai tocar ja sao buscadas agora.
   const prefetchVideo = resumable ? resumeVideo : playVideo
@@ -109,17 +114,17 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
   return (
     <div className="tv-details" ref={rootRef}>
       <Ambient key={ambientOf(detail ?? item)} src={ambientOf(detail ?? item)} />
-      <Img key={art} src={art} className="tv-details-art" eager />
+      <Backdrop src={art} className="tv-details-art" />
       <div className="tv-details-shade" />
       <div className="tv-details-scroll" data-scroll="260">
         <div className="tv-scroll-inner">
         <div className="tv-details-top" data-scroll-top>
-          {detail?.logo ? <Img src={detail.logo} className="tv-details-logo" alt={item.name} eager /> : <h1 className="tv-details-title">{item.name}</h1>}
+          <TitleArt logo={known?.logo} name={item.name} className="is-details" />
           <div className="tv-facts">
             {rating ? <span className={`tv-age tv-age-${ratingTone(rating)}`}>{rating.rating}</span> : null}
             {facts.map((fact, i) => <span key={i}>{fact}</span>)}
           </div>
-          {detail?.genres.length ? <div className="tv-genres">{detail.genres.slice(0, 4).join(' · ')}</div> : null}
+          {known?.genres.length ? <div className="tv-genres">{known.genres.slice(0, 4).join(', ')}</div> : null}
           {!detail && !failed ? <div className="tv-details-loading"><Spinner /></div> : null}
           {failed ? <p className="tv-details-text">Não foi possível carregar os detalhes. Aperte Voltar e tente de novo.</p> : null}
           {detail ? (

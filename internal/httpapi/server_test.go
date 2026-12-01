@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,6 +38,7 @@ func TestServerServesFrontendRoutesWithoutMaskingAPIs(t *testing.T) {
 		// nothing about the file being gone.
 		{path: "/assets/index-abc123.css", statusCode: http.StatusNotFound},
 		{path: "/media/missing", statusCode: http.StatusNotFound},
+		{path: "/art/missing", statusCode: http.StatusNotFound},
 		{path: "/ws/missing", statusCode: http.StatusNotFound},
 	} {
 		t.Run(test.path, func(t *testing.T) {
@@ -54,6 +56,9 @@ func TestServerServesFrontendRoutesWithoutMaskingAPIs(t *testing.T) {
 			if test.body != "" {
 				require.Equal(t, test.body, response.Body.String())
 			}
+			// Only a build file that exists is kept for good.
+			kept := strings.Contains(response.Header().Get("Cache-Control"), "immutable")
+			require.Equal(t, test.path == "/assets/app.js", kept)
 		})
 	}
 }

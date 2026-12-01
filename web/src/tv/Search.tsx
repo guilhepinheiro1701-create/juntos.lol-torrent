@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { searchCatalog, type CatalogMeta } from '../catalog/tmdb'
+import { searchByType, type CatalogMeta, type MetaType } from '../catalog/tmdb'
 import { listEntryToMeta, useMyList } from '../myList'
 import { focusFirst } from './focus'
-import { Icon, PosterCard, Spinner } from './ui'
+import { Icon, PosterCard, Row } from './ui'
 
 const KEYS = 'abcdefghijklmnopqrstuvwxyz1234567890'.split('')
 
@@ -12,7 +12,7 @@ function chunk<T>(items: T[], size: number): T[][] {
   return out
 }
 
-/** Uma grade de cartoes em linhas de 6; cada linha e uma fileira do foco. */
+/** Uma grade de cartoes; cada linha e uma fileira do foco. */
 function Grid({ metas, onOpen }: { metas: CatalogMeta[]; onOpen: (meta: CatalogMeta) => void }) {
   return (
     <div className="tv-grid">
@@ -25,9 +25,13 @@ function Grid({ metas, onOpen }: { metas: CatalogMeta[]; onOpen: (meta: CatalogM
   )
 }
 
+const TYPES: Array<[MetaType, string]> = [['movie', 'Filmes'], ['series', 'Séries']]
+
 export function Search({ active, onOpen }: { active: boolean; onOpen: (meta: CatalogMeta) => void }) {
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<CatalogMeta[] | null>(null)
+  // Uma fileira por tipo, sempre na mesma ordem: cada uma aparece quando
+  // chega, sem mudar a outra de lugar.
+  const [found, setFound] = useState<Partial<Record<MetaType, CatalogMeta[]>>>({})
   const [busy, setBusy] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const queryRef = useRef(query)
@@ -39,12 +43,14 @@ export function Search({ active, onOpen }: { active: boolean; onOpen: (meta: Cat
 
   useEffect(() => {
     const text = query.trim()
-    if (text.length < 2) { setResults(null); setBusy(false); return }
+    if (text.length < 2) { setFound({}); setBusy(false); return }
     let live = true
     setBusy(true)
     const timer = window.setTimeout(() => {
-      searchCatalog(text).then((found) => { if (live) setResults(found.slice(0, 36)) }, () => { if (live) setResults([]) })
-        .finally(() => { if (live) setBusy(false) })
+      // Ate chegar a nova, fica na tela a fileira da busca anterior.
+      void Promise.all(TYPES.map(([type]) => searchByType(type, text).catch(() => []).then((metas) => {
+        if (live) setFound((now) => ({ ...now, [type]: metas.slice(0, 20) }))
+      }))).then(() => { if (live) setBusy(false) })
     }, 450)
     return () => { live = false; window.clearTimeout(timer) }
   }, [query])
@@ -90,10 +96,26 @@ export function Search({ active, onOpen }: { active: boolean; onOpen: (meta: Cat
       </div>
       <div className="tv-search-results" data-scroll="40">
         <div className="tv-scroll-inner">
-        {busy ? <div className="tv-center"><Spinner /></div> : null}
-        {!busy && results && results.length === 0 ? <p className="tv-empty">Nada encontrado para “{query.trim()}”.</p> : null}
-        {!busy && results && results.length > 0 ? <><h2 className="tv-row-title">Resultados</h2><Grid metas={results} onOpen={onOpen} /></> : null}
-        {!results && !busy ? <p className="tv-empty">Digite o nome de um filme, série ou ator.</p> : null}
+        {TYPES.map(([type, title]) => {
+          const metas = found[type]
+          if (!metas && busy) {
+            return (
+              <Row key={type} title={title} first>
+                {Array.from({ length: 5 }, (_, i) => <div key={i} className="tv-poster tv-skeleton" />)}
+              </Row>
+            )
+          }
+          if (!metas || metas.length === 0) return null
+          // Outra lista comeca do comeco, e nao onde a anterior estava.
+          return (
+            <Row key={`${type}:${metas[0].id}`} title={title}>
+              {metas.map((meta) => <PosterCard key={meta.id} meta={meta} onSelect={onOpen} />)}
+            </Row>
+          )
+        })}
+        {!busy && query.trim().length >= 2 && !found.movie?.length && !found.series?.length
+          ? <p className="tv-empty">Nada encontrado para “{query.trim()}”. Tente outro nome ou escreva de outro jeito.</p> : null}
+        {query.trim().length < 2 ? <p className="tv-empty">Digite o nome de um filme, série ou ator.</p> : null}
         </div>
       </div>
     </div>

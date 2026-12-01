@@ -19,7 +19,7 @@ export function SettingsScreen({ active }: { active: boolean }) {
   }
   return (
     <div className="tv-page" ref={rootRef}>
-      <div className="tv-page-scroll" data-scroll="40">
+      <div className="tv-page-scroll" data-scroll="320">
         <div className="tv-scroll-inner">
         <h1 className="tv-page-title">Configurações</h1>
         <section className="tv-setting">

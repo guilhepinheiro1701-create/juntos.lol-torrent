@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { loadImage, tintOfImage } from './art'
 import { coverCrop } from './media'
 
 /** A area da luz ambiente na tela (120% de 1920x1080) e o desfoque nela. */
@@ -16,27 +17,27 @@ const H = 108
  * o desfoque da tela inteira: era a maior parte do trabalho de desenho da
  * navegacao (com as outras mudancas junto, caiu de 3 a 8 vezes).
  */
-export function Ambient({ src }: { src?: string }) {
+export function Ambient({ src, onTint }: { src?: string; onTint?: (color: string | null) => void }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [drawn, setDrawn] = useState(false)
+  const onTintRef = useRef(onTint)
+  onTintRef.current = onTint
 
   useEffect(() => {
     setDrawn(false)
     if (!src) return
     let live = true
-    const image = new Image()
-    image.decoding = 'async'
-    image.onload = () => {
-      const context = live ? ref.current?.getContext('2d') : null
-      if (!context || image.naturalWidth === 0) return
+    void loadImage(src).then((image) => {
+      const context = live && image ? ref.current?.getContext('2d') : null
+      if (!context || !image || image.naturalWidth === 0) return
       const crop = coverCrop(image.naturalWidth, image.naturalHeight, W / H)
       context.clearRect(0, 0, W, H)
       context.filter = `blur(${(SCREEN_BLUR * W) / SCREEN_W}px) saturate(1.7)`
       context.drawImage(image, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H)
       setDrawn(true)
-    }
-    image.src = src
-    return () => { live = false; image.onload = null }
+      onTintRef.current?.(tintOfImage(image))
+    })
+    return () => { live = false }
   }, [src])
 
   return <canvas ref={ref} width={W} height={H} className={`tv-ambient${drawn ? ' is-in' : ''}`} aria-hidden="true" />

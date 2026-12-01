@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CatalogMeta } from '../catalog/tmdb'
-import { hero, sized } from './media'
+import { direct, loadImage, sized } from './art'
+import { cardData, hero } from './media'
 
 const PATHS: Record<string, string> = {
   home: 'M12 3 2 11h3v9h5v-6h4v6h5v-9h3z',
@@ -68,9 +69,35 @@ export function Img({ src, className, alt = '', eager }: { src?: string; classNa
   const check = useCallback((img: HTMLImageElement | null) => {
     if (img && img.complete && img.naturalWidth > 0) setLoaded(img.getAttribute('src'))
   }, [])
-  if (!src || broken === src) return <div className={`${className ?? ''} tv-img-missing`} />
+  // O servidor nao tem a imagem (ou nao a guarda): direto da internet.
+  const [viaInternet, setViaInternet] = useState<string | null>(null)
+  const from = src && viaInternet === src ? direct(src) ?? src : src
+  if (!src || !from || broken === src) return <div className={`${className ?? ''} tv-img-missing`} />
   if (!near) return <div ref={holder} className={`${className ?? ''} tv-img-missing`} />
-  return <img ref={check} decoding="async" className={`${className ?? ''} tv-img${loaded === src ? ' is-in' : ''}`} src={src} alt={alt} onLoad={() => setLoaded(src)} onError={() => setBroken(src)} />
+  return (
+    <img ref={check} decoding="async" className={`${className ?? ''} tv-img${loaded === from ? ' is-in' : ''}`} src={from} alt={alt}
+      onLoad={() => setLoaded(from)} onError={() => (from === src && direct(src) ? setViaInternet(src) : setBroken(src))} />
+  )
+}
+
+/**
+ * O logotipo do titulo, ou o nome enquanto ele nao chega. A altura e fixa e o
+ * texto fica embaixo: trocar um pelo outro nao mexe no resto da tela.
+ */
+export function TitleArt({ logo, name, className }: { logo?: string; name: string; className: string }) {
+  const src = sized(logo, 'w500')
+  const [ready, setReady] = useState<{ src: string; url: string } | null>(null)
+  useEffect(() => {
+    if (!src) return
+    let live = true
+    void loadImage(src).then((image) => { if (live && image) setReady({ src, url: image.src }) })
+    return () => { live = false }
+  }, [src])
+  return (
+    <div className={`tv-title-art ${className}`}>
+      {src && ready?.src === src ? <img src={ready.url} alt={name} /> : <h1>{name}</h1>}
+    </div>
+  )
 }
 
 interface CardProps {
@@ -81,7 +108,7 @@ interface CardProps {
 
 export const PosterCard = memo(function PosterCard({ meta, onSelect, onFocusMeta, progress }: CardProps & { progress?: number }) {
   return (
-    <button type="button" className="tv-card tv-poster" data-focus onClick={() => onSelect(meta)} onFocus={() => (onFocusMeta ?? hero.set)(meta)}>
+    <button type="button" className="tv-card tv-poster" data-focus {...cardData(meta)} aria-label={meta.name} onClick={() => onSelect(meta)} onFocus={() => (onFocusMeta ?? hero.set)(meta)}>
       <Img src={sized(meta.poster, 'w342')} className="tv-poster-img" />
       {!meta.poster ? <span className="tv-poster-name">{meta.name}</span> : null}
       {progress ? <span className="tv-poster-bar"><span style={{ width: `${Math.round(progress * 100)}%` }} /></span> : null}
@@ -91,7 +118,7 @@ export const PosterCard = memo(function PosterCard({ meta, onSelect, onFocusMeta
 
 export const Top10Card = memo(function Top10Card({ meta, rank, onSelect, onFocusMeta }: CardProps & { rank: number }) {
   return (
-    <button type="button" className="tv-card tv-top10" data-focus onClick={() => onSelect(meta)} onFocus={() => (onFocusMeta ?? hero.set)(meta)}>
+    <button type="button" className="tv-card tv-top10" data-focus {...cardData(meta)} aria-label={`${rank}. ${meta.name}`} onClick={() => onSelect(meta)} onFocus={() => (onFocusMeta ?? hero.set)(meta)}>
       <span className="tv-top10-rank">{rank}</span>
       <span className="tv-top10-poster"><Img src={sized(meta.poster, 'w342')} className="tv-poster-img" /></span>
     </button>

@@ -11,17 +11,20 @@ import { MyListScreen, Search } from './Search'
 import { SettingsScreen } from './SettingsScreen'
 import { NoSourcesError, episodeName, prefetchSources, startTitle, type StartStage } from './start'
 import { meta as loadMeta } from './data'
-import { episodeLabel, isFinished, type RecentEntry } from '../recents'
+import { episodeLabel, isFinished, recentFor, type RecentEntry } from '../recents'
 import type { TitlePick } from '../catalog/MetaDetails'
 import { watchServer } from '../serverWatch'
 import { TvPlayer } from './TvPlayer'
-import { Icon, Img, Spinner } from './ui'
+import { Backdrop } from './Backdrop'
+import { Clock } from './Clock'
+import { backdropOf, entryMeta } from './media'
+import { Icon } from './ui'
 
 type Section = 'search' | 'home' | 'continue' | 'movies' | 'series' | 'list' | 'settings'
 
 type Layer =
   | { kind: 'details'; item: CatalogMeta; back: HTMLElement | null }
-  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; badges: string[]; next?: { label: string; play: () => void }; back: HTMLElement | null }
+  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; badges: string[]; next?: { label: string; play: () => void }; restart: (positionMs: number) => void; back: HTMLElement | null }
   | { kind: 'trailer'; ytId: string; back: HTMLElement | null }
 
 type NewLayer = Layer extends infer L ? (L extends Layer ? Omit<L, 'back'> : never) : never
@@ -53,6 +56,8 @@ const STAGES: Record<StartStage, string> = {
 }
 
 const pace = throttleRepeat(110)
+/** Uma sala que some logo depois de refeita nao e refeita para sempre. */
+const RESTART_EVERY_MS = 60_000
 
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
 
@@ -157,15 +162,16 @@ export function TvApp() {
   useEffect(() => {
     if (!import.meta.env.DEV) return
     const match = /^#play=([A-Z0-9]+)$/.exec(location.hash)
-    if (match) push({ kind: 'player', roomId: match[1], title: 'Teste', subtitle: 'Episódio de teste', badges: ['4K', 'HDR', 'Dublado · Dual'], next: { label: 'T1:E2 · Próximo', play: () => {} } })
+    if (match) push({ kind: 'player', roomId: match[1], title: 'Teste', subtitle: 'Episódio de teste', badges: ['4K', 'HDR', 'Dublado · Dual'], next: { label: 'T1:E2 · Próximo', play: () => {} }, restart: () => {} })
   }, [push])
 
   const open = useCallback((item: CatalogMeta) => push({ kind: 'details', item }), [push])
 
+  const lastRestart = useRef(-Infinity)
   const play = useCallback((detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number, preferred?: TitlePick) => {
     const abort = new AbortController()
     const subtitle = video ? `T${video.season}:E${video.episode}${video.name ? ` · ${video.name}` : ''}` : undefined
-    const backdrop = detail.background || detail.poster
+    const backdrop = backdropOf(detail)
     setStarting({ title: detail.name, subtitle, backdrop, stage: 'search', abort })
     startTitle(detail, video, abort.signal, (stage, info) => setStarting((now) => (now && now.abort === abort ? { ...now, stage, info } : now)), resumeAtMs, preferred)
       .then(({ roomId, badges }) => {
@@ -178,7 +184,21 @@ export function TvApp() {
           label: `T${following.season}:E${following.episode}${following.name ? ` · ${following.name}` : ''}`,
           play: () => { popRef.current(); window.setTimeout(() => playRef.current(detail, following, 0), 50) },
         } : undefined
-        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop, badges, next })
+        // A sala sumiu no servidor (queda longa, reinicio): abre outra na
+        // mesma versao e no mesmo ponto.
+        const restart = (positionMs: number) => {
+          const again = performance.now() - lastRestart.current < RESTART_EVERY_MS
+          lastRestart.current = performance.now()
+          if (again) {
+            popRef.current()
+            say('A sessão terminou de novo. O ponto está salvo em Continuar assistindo.')
+            return
+          }
+          const pick = recentFor(detail.type, [detail.imdbId, detail.id])?.pick
+          popRef.current()
+          window.setTimeout(() => playRef.current(detail, video, positionMs, pick), 50)
+        }
+        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop, badges, next, restart })
       }, (error: unknown) => {
         if (abort.signal.aborted) return
         console.error('tv start failed', error)
@@ -192,7 +212,7 @@ export function TvApp() {
   /** "Continuar assistindo": direto para o player, na mesma versao e no mesmo ponto. */
   const resume = useCallback((entry: RecentEntry) => {
     const abort = new AbortController()
-    setStarting({ title: entry.name, subtitle: episodeLabel(entry) || undefined, backdrop: entry.background || entry.poster, stage: 'search', abort })
+    setStarting({ title: entry.name, subtitle: episodeLabel(entry) || undefined, backdrop: backdropOf(entry), stage: 'search', abort })
     void loadMeta(entry.type, entry.catalogId).then((detail) => {
       if (abort.signal.aborted) return
       setStarting(null)
@@ -200,7 +220,7 @@ export function TvApp() {
       // Sem os detalhes, ou sem aquele episodio, abre a pagina do titulo:
       // sem o episodio, a serie seria procurada como se fosse um filme.
       if (!detail || (entry.season != null && !video)) {
-        push({ kind: 'details', item: { id: entry.catalogId, type: entry.type, name: entry.name, poster: entry.poster, background: entry.background, releaseInfo: '' } })
+        push({ kind: 'details', item: entryMeta(entry) })
         return
       }
       playRef.current(detail, video, isFinished(entry) ? 0 : entry.positionMs, entry.pick)
@@ -313,6 +333,7 @@ export function TvApp() {
             </div>
           ))}
         </main>
+        <Clock />
       </div>
 
       {layers.map((layer, index) => {
@@ -337,22 +358,22 @@ export function TvApp() {
         }
         return (
           <div key={key} className="tv-layer">
-            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} badges={layer.badges} next={layer.next} onExit={pop} />
+            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} badges={layer.badges} next={layer.next} onRestart={layer.restart} onExit={pop} />
           </div>
         )
       })}
 
       {starting ? (
         <div className="tv-starting" data-layer-top>
-          {starting.backdrop ? <Img src={starting.backdrop} className="tv-starting-art" /> : null}
+          <Backdrop src={starting.backdrop} className="tv-starting-art" />
           <div className="tv-starting-shade" />
           <div className="tv-starting-body">
             <h1>{starting.title}</h1>
             {starting.subtitle ? <p className="tv-starting-sub">{starting.subtitle}</p> : null}
-            <Spinner />
+            <div className="tv-progress"><span /></div>
             <p className="tv-starting-stage">{STAGES[starting.stage]}</p>
-            {starting.info ? <p className="tv-starting-info">{starting.info}</p> : null}
-            <p className="tv-hint">Voltar cancela</p>
+            <p className="tv-starting-info">{starting.info ?? ''}</p>
+            <p className="tv-hint">Aperte Voltar para cancelar</p>
           </div>
         </div>
       ) : null}

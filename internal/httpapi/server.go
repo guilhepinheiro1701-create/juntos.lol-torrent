@@ -4,6 +4,7 @@ package httpapi
 import (
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -112,6 +113,7 @@ func NewServer(cfg config.Config, store *room.Store, opts ...ServerOption) *gin.
 	RegisterRelayRoute(r, options.torrentAccess.Service)
 	RegisterPluginFetchRoute(r.Group("/api"), NewPluginFetcher(cfg), options.pluginSessions, options.pluginQuota)
 	r.Group("/api").GET("/ratings/:type/:id", NewAgeRatings(os.Getenv("TMDB_API_KEY")).handle)
+	r.GET("/art/:size/:file", NewArtCache(filepath.Join(cfg.DataDir, "art")).handle)
 	registerFrontend(r, cfg.WebDir)
 	return r
 }
@@ -135,12 +137,12 @@ func registerFrontend(r *gin.Engine, webDir string) {
 	if webDir == "" {
 		return
 	}
-	r.Static("/assets", filepath.Join(webDir, "assets"))
+	registerHashed(r, "/assets", filepath.Join(webDir, "assets"))
 	r.Static("/docs", filepath.Join(webDir, "docs"))
 	// O app da TV (web/tv.html) sai num pacote proprio, compilado para o
 	// navegador antigo das Smart TVs; mora em /tv/ e tem as proprias rotas.
 	tvPage := filepath.Join(webDir, "tv", "tv.html")
-	r.Static("/tv/assets", filepath.Join(webDir, "tv", "assets"))
+	registerHashed(r, "/tv/assets", filepath.Join(webDir, "tv", "assets"))
 	entries, _ := os.ReadDir(webDir)
 	for _, entry := range entries {
 		if entry.IsDir() || entry.Name() == "index.html" {
@@ -156,6 +158,7 @@ func registerFrontend(r *gin.Engine, webDir string) {
 		// least useful sentence it could say about a missing file.
 		if c.Request.Method != http.MethodGet || strings.HasPrefix(path, "/api/") ||
 			strings.HasPrefix(path, "/assets/") || strings.HasPrefix(path, "/media/") ||
+			strings.HasPrefix(path, "/art/") ||
 			strings.HasPrefix(path, objectstore.UploadPath+"/") ||
 			strings.HasPrefix(path, "/ws/") || strings.HasPrefix(path, "/docs/") {
 			c.Status(http.StatusNotFound)
@@ -181,12 +184,26 @@ func registerFrontend(r *gin.Engine, webDir string) {
 	})
 }
 
+// registerHashed serves the build output, whose names carry a hash of the
+// content: the browser may keep those for good. Only a file that exists gets
+// the header, so a 404 in the middle of a deploy is never remembered.
+func registerHashed(r *gin.Engine, prefix, dir string) {
+	group := r.Group(prefix, func(c *gin.Context) {
+		name := filepath.Join(dir, filepath.FromSlash(path.Clean("/"+c.Param("filepath"))))
+		if info, err := os.Stat(name); err == nil && info.Mode().IsRegular() {
+			c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		}
+	})
+	group.Static("/", dir)
+}
+
 func quietRequest(c *gin.Context) bool {
 	if c.Writer.Status() >= 400 {
 		return false
 	}
 	p := c.Request.URL.Path
 	return strings.HasPrefix(p, "/media-objects/") ||
+		strings.HasPrefix(p, "/art/") ||
 		strings.HasSuffix(p, "/client-media/presign") ||
 		strings.HasSuffix(p, "/client-media/publish") ||
 		strings.HasSuffix(p, "/subtitles/fleet") ||

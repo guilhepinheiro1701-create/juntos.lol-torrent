@@ -9,6 +9,8 @@ import { REGION_BEHIND_MS, regionFor, regionHolds, reloadVersion } from '../play
 import type { RoomInfo, TrackInfo } from '../types'
 import { lastUploadFailureDetail, subscribeUploadDone } from '../upload'
 import { KEY, focusFirst, isKey, move } from './focus'
+import { Backdrop } from './Backdrop'
+import { MEDIA_SOFT_TRIES, patient, Recovery } from './recovery'
 import { Icon } from './ui'
 import { readTvSettings } from './settings'
 import { cueAt, parseVtt, type TvCue } from './vtt'
@@ -22,10 +24,13 @@ interface TvPlayerProps {
   badges?: string[]
   /** O episodio seguinte, quando ha. */
   next?: { label: string; play: () => void }
+  /** A sala nao existe mais: abre outra, a partir deste ponto do filme. */
+  onRestart: (positionMs: number) => void
   onExit: () => void
 }
 
 const POLL_MS = 2_000
+const POLL_TIMEOUT_MS = 8_000
 const REPORT_MS = 5_000
 const OVERLAY_MS = 5_000
 /** De quanto em quanto os numeros da reproducao vao para o log do servidor. */
@@ -45,11 +50,16 @@ function languageLabel(language: string, title: string, index: number): string {
   return names[language.toLowerCase()] ?? (language && language !== 'und' ? language.toUpperCase() : `Faixa ${index + 1}`)
 }
 
-export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next, onExit }: TvPlayerProps) {
+export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next, onRestart, onExit }: TvPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const [room, setRoom] = useState<RoomInfo | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
+  const [offline, setOffline] = useState(false)
+  // A sala sumiu com o filme pausado: OK abre outra no mesmo ponto.
+  const [gone, setGone] = useState(false)
+  const goneRef = useRef<() => void>(() => undefined)
+  const recoveryRef = useRef(new Recovery())
   const [regionN, setRegionN] = useState<number | null>(null)
   // Onde o filme deve estar, em ms do filme inteiro (a regiao tocando pode
   // comecar no meio). Um salto para fora do que ja foi produzido fica aqui ate
@@ -90,10 +100,14 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   useEffect(() => {
     let stop = false
     let timer = 0
+    let misses = 0
     const poll = async () => {
+      // Sem limite, um pedido preso na rede que caiu seguraria todos os outros.
+      const abort = new AbortController()
+      const limit = window.setTimeout(() => abort.abort(), POLL_TIMEOUT_MS)
       try {
-        const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, { cache: 'no-store' })
-        if (response.status === 404) { if (!stop) setFailed('A sessão terminou.'); return }
+        const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, { cache: 'no-store', signal: abort.signal })
+        if (response.status === 404) { if (!stop) goneRef.current(); return }
         if (response.ok) {
           const info = await response.json() as RoomInfo
           if (!stop) {
@@ -101,7 +115,14 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
             if (info.status === 'failed' || info.status === 'error') setFailed(info.errorMessage || 'Não foi possível preparar este título.')
           }
         }
-      } catch {}
+        misses = 0
+        if (!stop) setOffline(false)
+      } catch {
+        // Uma falha sozinha e so a rede piscando.
+        misses += 1
+        if (misses === 2 && !stop) setOffline(true)
+      }
+      finally { window.clearTimeout(limit) }
       if (!stop) timer = window.setTimeout(poll, POLL_MS)
     }
     void poll()
@@ -158,7 +179,6 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
     const source = `/media/${encodeURIComponent(roomId)}/hls/${masterName}?g=${generation}&v=${mediaReload}`
     const startPosition = Math.max(0, (wantRef.current - offsetMs) / 1000)
     let disposed = false
-    let recoveries = 0
     builtRef.current = false
     setWaiting(true)
     const onLoaded = () => { builtRef.current = true }
@@ -184,6 +204,9 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
         nudgeMaxRetry: 10,
         // Uma qualidade so: medir banda antes de comecar e tempo perdido.
         testBandwidth: false,
+        manifestLoadPolicy: patient(HlsClass.DefaultConfig.manifestLoadPolicy),
+        playlistLoadPolicy: patient(HlsClass.DefaultConfig.playlistLoadPolicy),
+        fragLoadPolicy: patient(HlsClass.DefaultConfig.fragLoadPolicy),
         // Buracos pequenos entre trechos (comuns em video copiado) sao
         // pulados em vez de travar; o vigia de travada reage mais cedo.
         maxBufferHole: 0.5,
@@ -236,16 +259,32 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
         statsRef.current.codecs = [codecs.video, codecs.audio].filter(Boolean).join(',')
       })
       hls.on(HlsClass.Events.FRAG_LOADED, (_event, data) => {
+        recoveryRef.current.progress()
         const { total, loading } = data.frag.stats
         if (data.frag.type === 'main') statsRef.current.fragment(total, loading.end - loading.first)
       })
       hls.on(HlsClass.Events.ERROR, (_event, data) => {
         if (data.details === HlsClass.ErrorDetails.BUFFER_FULL_ERROR) statsRef.current.noteBufferFull()
         if (!data.fatal) return
-        if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR && recoveries < 6) { recoveries += 1; window.setTimeout(() => hls.startLoad(), 1_000); return }
-        if (data.type === HlsClass.ErrorTypes.MEDIA_ERROR && recoveries < 6) { recoveries += 1; hls.recoverMediaError(); return }
-        if (recoveries < 8) { recoveries += 1; wantRef.current = absRef.current(); window.setTimeout(() => setRebuild((n) => n + 1), 1_500); return }
-        setFailed('A reprodução parou. Tente de novo ou escolha outra versão.')
+        const again = () => { if (!disposed) { wantRef.current = absRef.current(); setRebuild((n) => n + 1) } }
+        if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR) {
+          const wait = recoveryRef.current.network(performance.now())
+          if (wait === null) { setFailed('A conexão com o servidor do juntos caiu e não voltou. Confira se ele está ligado.'); return }
+          // Sem a lista inicial, ou com o servidor dizendo que o arquivo nao
+          // existe (a midia foi refeita), nao ha de onde continuar.
+          const code = data.response?.code ?? 0
+          const missing = code >= 400 && code < 500
+          window.setTimeout(() => {
+            if (disposed) return
+            if (hls.levels.length > 0 && !missing) hls.startLoad()
+            else again()
+          }, wait)
+          return
+        }
+        const errors = recoveryRef.current.video(performance.now())
+        if (errors === 0) { setFailed('A reprodução parou. Tente de novo ou escolha outra versão.'); return }
+        if (data.type === HlsClass.ErrorTypes.MEDIA_ERROR && errors <= MEDIA_SOFT_TRIES) hls.recoverMediaError()
+        else window.setTimeout(again, 1_500)
       })
       hls.attachMedia(video)
       hls.loadSource(source)
@@ -306,6 +345,16 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   regionsRef.current = regions
   const prefetchTimer = useRef(0)
   const userPausedRef = useRef(false)
+  const restartRef = useRef(onRestart)
+  restartRef.current = onRestart
+  goneRef.current = () => {
+    if (userPausedRef.current || document.visibilityState === 'hidden') {
+      videoRef.current?.pause()
+      setGone(true)
+      return
+    }
+    restartRef.current(absRef.current())
+  }
 
   useEffect(() => {
     const tick = window.setInterval(() => {
@@ -553,7 +602,7 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
         lastBack.current = now
         if (same) return
         switch (backAction({
-          noVideo: !ready || failed !== null, menu, scrubbing: scrubRef.current !== null, offerNext,
+          noVideo: !ready || failed !== null || gone, menu, scrubbing: scrubRef.current !== null, offerNext,
           barVisible: barVisibleRef.current, confirming: confirmExit,
         })) {
           case 'close-menu': setMenu(false); return
@@ -572,6 +621,10 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
             return
           default: exitRef.current()
         }
+        return
+      }
+      if (gone) {
+        if (k === 'Enter' || isKey(event, KEY.playPause) || isKey(event, KEY.play)) { event.preventDefault(); restartRef.current(absRef.current()) }
         return
       }
       if (menu) {
@@ -607,10 +660,10 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [menu, overlay, zone, offerNext, confirmExit, ready, failed, poke, nudge, commitScrub, togglePlay])
+  }, [menu, overlay, zone, offerNext, confirmExit, ready, failed, gone, poke, nudge, commitScrub, togglePlay])
   useEffect(() => () => window.clearTimeout(confirmTimer.current), [])
 
-  const preparing = !ready && !failed
+  const preparing = !ready && !failed && !gone
   const pct = (ms: number) => (durationMs > 0 ? Math.max(0, Math.min(100, (ms / durationMs) * 100)) : 0)
   const producedStart = region ? region.startMs : 0
   const producedEnd = region ? region.startMs + region.producedMs : durationMs
@@ -624,9 +677,9 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   return (
     <div className="tvp" data-layer-top>
       <video ref={videoRef} className="tvp-video" playsInline />
-      {preparing || failed ? (
+      {preparing || failed || gone ? (
         <div className="tvp-gate">
-          {backdrop ? <img className="tvp-gate-art" src={backdrop} alt="" /> : null}
+          <Backdrop src={backdrop} className="tvp-gate-art" />
           <div className="tvp-gate-shade" />
           <div className="tvp-gate-body">
             <h1>{title}</h1>
@@ -636,19 +689,26 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
                 <p className="tvp-gate-error">{failed}</p>
                 <p className="tvp-hint">Aperte Voltar para escolher outro título.</p>
               </>
+            ) : gone ? (
+              <>
+                <p className="tv-starting-stage">Parado em {formatClock(absRef.current())}</p>
+                <p className="tvp-hint">Aperte OK para continuar deste ponto ou Voltar para sair.</p>
+              </>
             ) : (
               <>
-                <div className="tv-spinner" />
-                <p className="tvp-hint">Preparando o vídeo para a TV…</p>
+                <div className="tv-progress"><span /></div>
+                <p className="tv-starting-stage">Preparando o vídeo para a TV…</p>
+                <p className="tvp-hint">Aperte Voltar para cancelar</p>
               </>
             )}
           </div>
         </div>
       ) : null}
-      {ready && (waiting || pendingSeek !== null) && !failed && !userPausedRef.current ? <div className="tvp-buffer"><div className="tv-spinner" /></div> : null}
-      {confirmExit && ready && !failed ? <div className="tvp-exit-hint" role="status">Aperte Voltar de novo para sair</div> : null}
+      {ready && (waiting || pendingSeek !== null) && !failed && !gone && !userPausedRef.current ? <div className="tvp-buffer"><div className="tv-spinner" /></div> : null}
+      {offline && ready && !failed && !gone ? <div className="tv-offline" role="status">Sem conexão com o servidor do juntos. O filme continua quando ela voltar.</div> : null}
+      {confirmExit && ready && !failed && !gone ? <div className="tvp-exit-hint" role="status">Aperte Voltar de novo para sair</div> : null}
       {caption ? <div className={`tvp-caption${visible ? ' is-raised' : ''}`}>{caption.split('\n').map((line, i) => <span key={i}>{line}</span>)}</div> : null}
-      {ready && !failed ? (
+      {ready && !failed && !gone ? (
         <div className={`tvp-overlay${visible ? ' is-shown' : ''}`}>
           <div className="tvp-top">
             <div className="tvp-title">{title}</div>

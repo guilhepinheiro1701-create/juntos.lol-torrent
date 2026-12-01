@@ -1,14 +1,47 @@
 import { fetchCatalog, fetchMeta, type CatalogMeta, type MetaDetail, type MetaType } from '../catalog/tmdb'
+import { readRow, rememberBrief, writeRow } from './saved'
 
 /** Pedidos ao catalogo guardados enquanto o app esta aberto: voltar a uma tela nao busca tudo de novo. */
 const catalogs = new Map<string, Promise<CatalogMeta[]>>()
 const metas = new Map<string, Promise<MetaDetail | null>>()
 
+/** Uma fileira guardada ha menos que isto nem e pedida de novo. */
+const FRESH_MS = 60 * 60_000
+
+/**
+ * As listas chegam com uns 200 KB cada: ler todas juntas prende a pagina da
+ * TV. Poucas por vez, na ordem pedida, e as do topo chegam primeiro.
+ */
+const PARALLEL = 3
+let running = 0
+const queue: Array<() => void> = []
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      running += 1
+      work().then(resolve, reject).finally(() => {
+        running -= 1
+        queue.shift()?.()
+      })
+    }
+    if (running < PARALLEL) start()
+    else queue.push(start)
+  })
+}
+
+/** O que mostrar ja (a fileira guardada), e se ainda vale pedir a nova. */
+export function savedCatalog(type: MetaType, genre?: string): { metas: CatalogMeta[]; fresh: boolean } | null {
+  const row = readRow(type, genre)
+  return row ? { metas: row.metas, fresh: Math.abs(Date.now() - row.at) < FRESH_MS } : null
+}
+
 export function catalog(type: MetaType, genre?: string): Promise<CatalogMeta[]> {
   const key = `${type}|${genre ?? ''}`
   let pending = catalogs.get(key)
   if (!pending) {
-    pending = fetchCatalog(type, genre).catch((error: unknown) => { catalogs.delete(key); throw error })
+    pending = inTurn(() => fetchCatalog(type, genre))
+      .then((metas) => { writeRow(type, genre, metas); return metas })
+      .catch((error: unknown) => { catalogs.delete(key); throw error })
     catalogs.set(key, pending)
   }
   return pending
@@ -18,7 +51,9 @@ export function meta(type: MetaType, id: string): Promise<MetaDetail | null> {
   const key = `${type}|${id}`
   let pending = metas.get(key)
   if (!pending) {
-    pending = fetchMeta(type, id).catch(() => { metas.delete(key); return null })
+    pending = fetchMeta(type, id)
+      .then((detail) => { if (detail) rememberBrief(type, id, detail); return detail })
+      .catch(() => { metas.delete(key); return null })
     metas.set(key, pending)
   }
   return pending

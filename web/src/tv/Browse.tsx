@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CatalogMeta, MetaDetail } from '../catalog/tmdb'
+import type { CatalogMeta } from '../catalog/tmdb'
 import { listEntryToMeta, useMyList } from '../myList'
 import { isFinished, type RecentEntry } from '../recents'
 import { Ambient } from './Ambient'
 import { ContinueCard } from './Continue'
-import { catalog, meta as loadMeta, type RowDef } from './data'
+import { catalog, meta as loadMeta, savedCatalog, type RowDef } from './data'
 import { focusFirst } from './focus'
-import { Img, PosterCard, Row, Top10Card } from './ui'
-import { ambientOf, hero, sized } from './media'
+import { PosterCard, Row, TitleArt, Top10Card } from './ui'
+import { loadImage } from './art'
+import { Backdrop } from './Backdrop'
+import { ambientOf, backdropOf, entryMeta, hero } from './media'
+import { readBrief, type Brief } from './saved'
 import { splitRecents, useRecents } from './recentList'
 
 export interface BrowseProps {
@@ -21,46 +24,82 @@ export interface BrowseProps {
 
 type RowState = { status: 'loading' } | { status: 'ready'; metas: CatalogMeta[] } | { status: 'error' }
 
+/** Quanto esperar a pessoa parar num cartao antes de trocar o destaque. */
+const SETTLE_MS = 260
+/** E antes de adiantar o que vem depois, com a tela ja quieta. */
+const AHEAD_MS = 500
+
+/** Deixa prontas as artes dos cartoes ao lado e das fileiras vizinhas. */
+function warmAround() {
+  const card = document.activeElement
+  const row = card?.closest('[data-row]')
+  if (!card || !row) return
+  const beside = [card.nextElementSibling, card.nextElementSibling?.nextElementSibling, card.previousElementSibling]
+  const nearby = [row.nextElementSibling, row.previousElementSibling].map((other) => other?.querySelector('[data-art]'))
+  for (const element of [...beside, ...nearby]) {
+    const art = element?.getAttribute('data-art')
+    if (art) void loadImage(art)
+  }
+}
+
+/** O cartao em foco brilha com a cor do proprio titulo. */
+function tintCard(title: string, color: string | null) {
+  const card = document.activeElement
+  if (!(card instanceof HTMLElement) || card.dataset.title !== title) return
+  if (color) card.style.setProperty('--glow', color)
+  else card.style.removeProperty('--glow')
+}
+
 /** O destaque do topo: acompanha o cartao focado, com os detalhes buscados depois de uma pausa. */
-function Hero() {
-  const [detail, setDetail] = useState<MetaDetail | null>(null)
+function Hero({ active }: { active: boolean }) {
+  const [detail, setDetail] = useState<{ of: CatalogMeta; brief: Brief } | null>(null)
   const [shown, setShown] = useState<CatalogMeta | null>(hero.get)
   // Espera a pessoa parar num cartao: passar rapido nao troca a imagem grande.
   useEffect(() => {
     let timer = 0
+    // O primeiro destaque nao troca nada: aparece ja.
+    let first = hero.get() === null
     const off = hero.subscribe(() => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => setShown(hero.get()), 260)
+      if (first) { first = false; setShown(hero.get()); return }
+      timer = window.setTimeout(() => setShown(hero.get()), SETTLE_MS)
     })
+    // Outra parte da tela pode ter escolhido antes desta comecar a ouvir.
+    if (first && hero.get()) { first = false; setShown(hero.get()) }
     return () => { off(); window.clearTimeout(timer) }
   }, [])
   useEffect(() => {
-    setDetail(null)
-    if (!shown) return
+    if (!shown || !active) return
     let live = true
     const timer = window.setTimeout(() => {
-      void loadMeta(shown.type, shown.id).then((value) => { if (live) setDetail(value) })
-    }, 450)
+      warmAround()
+      if (!readBrief(shown.type, shown.id)) {
+        void loadMeta(shown.type, shown.id).then((value) => { if (live && value) setDetail({ of: shown, brief: value }) })
+      }
+    }, AHEAD_MS)
     return () => { live = false; window.clearTimeout(timer) }
-  }, [shown])
+  }, [shown, active])
   if (!shown) return <div className="tv-hero" />
-  const art = sized(detail?.background || shown.background, 'w1280') || sized(shown.poster, 'w780')
-  const year = (detail?.releaseInfo || shown.releaseInfo || '').slice(0, 4)
+  const known = detail?.of === shown ? detail.brief : readBrief(shown.type, shown.id)
+  // Com fundo no catalogo, ele fica: trocar por outro do mesmo titulo so pisca.
+  const art = backdropOf({ background: shown.background || known?.background, poster: shown.poster })
+  const year = (known?.releaseInfo || shown.releaseInfo || '').slice(0, 4)
   const facts = [
-    shown.type === 'series' ? 'Série' : 'Filme',
+    known?.imdbRating ? `★ ${known.imdbRating}` : '',
     year,
-    detail?.runtime,
-    detail?.imdbRating ? `★ ${detail.imdbRating}` : '',
-    detail?.genres.slice(0, 3).join(' · '),
+    shown.type === 'series' ? 'Série' : 'Filme',
+    known?.runtime,
+    known?.genres.slice(0, 3).join(', '),
   ].filter(Boolean)
-  const text = detail?.description || shown.description || ''
+  const text = known?.description || shown.description || ''
+  const title = `${shown.type}:${shown.id}`
   return (
     <div className="tv-hero">
-      <Ambient key={ambientOf(shown)} src={ambientOf(shown)} />
-      <Img key={art} src={art} className="tv-hero-art" eager />
+      <Ambient key={`luz ${title}`} src={ambientOf(shown)} onTint={(color) => tintCard(title, color)} />
+      <Backdrop src={art} className="tv-hero-art" />
       <div className="tv-hero-shade" />
-      <div className="tv-hero-info" key={shown.id}>
-        {detail?.logo ? <Img src={detail.logo} className="tv-hero-logo" alt={shown.name} /> : <h1 className="tv-hero-title">{shown.name}</h1>}
+      <div className="tv-hero-info" key={title}>
+        <TitleArt logo={known?.logo} name={shown.name} className="is-hero" />
         <div className="tv-facts">{facts.map((fact, i) => <span key={i}>{fact}</span>)}</div>
         {text ? <p className="tv-hero-text">{text}</p> : null}
       </div>
@@ -68,30 +107,55 @@ function Hero() {
   )
 }
 
+/** A parte da lista que a fileira mostra. */
+function slice(row: RowDef, metas: CatalogMeta[]): CatalogMeta[] {
+  return row.top10 ? metas.slice(0, 10) : metas.slice(row.skip ?? 0, (row.skip ?? 0) + 24)
+}
+
 export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps) {
-  const [states, setStates] = useState<Record<string, RowState>>({})
+  // As fileiras guardadas aparecem no primeiro quadro.
+  const [states, setStates] = useState<Record<string, RowState>>(() => {
+    const first: Record<string, RowState> = {}
+    for (const row of rows) {
+      const saved = savedCatalog(row.type, row.genre)
+      first[row.key] = saved ? { status: 'ready', metas: slice(row, saved.metas) } : { status: 'loading' }
+    }
+    return first
+  })
   const list = useMyList()
   const recents = useRecents(active)
   const rootRef = useRef<HTMLDivElement>(null)
   const focusedOnce = useRef(false)
+  const touched = useRef(false)
 
   useEffect(() => {
     let live = true
     for (const row of rows) {
-      setStates((prev) => (prev[row.key] ? prev : { ...prev, [row.key]: { status: 'loading' } }))
+      const saved = savedCatalog(row.type, row.genre)
+      if (saved?.fresh) continue
       catalog(row.type, row.genre).then((metas) => {
-        if (!live) return
-        const picked = row.top10 ? metas.slice(0, 10) : metas.slice(row.skip ?? 0, (row.skip ?? 0) + 24)
-        setStates((prev) => ({ ...prev, [row.key]: { status: 'ready', metas: picked } }))
-      }, () => { if (live) setStates((prev) => ({ ...prev, [row.key]: { status: 'error' } })) })
+        // Com a fileira ja na tela e a pessoa navegando, nada muda de lugar
+        // debaixo dela: a lista nova, ja guardada, entra na proxima abertura.
+        if (!live || (saved && touched.current)) return
+        setStates((prev) => ({ ...prev, [row.key]: { status: 'ready', metas: slice(row, metas) } }))
+      }, () => { if (live && !saved) setStates((prev) => ({ ...prev, [row.key]: { status: 'error' } })) })
     }
     return () => { live = false }
   }, [rows])
 
   const firstReady = rows.map((row) => states[row.key]).find((state) => state?.status === 'ready')
+  const continuing = personal ? splitRecents(recents).watching.slice(0, 12) : []
+  // O primeiro destaque e o do primeiro cartao da tela, o mesmo que vai
+  // receber o foco: outro apareceria so para ser trocado em seguida.
+  const firstMeta = continuing[0] ? entryMeta(continuing[0])
+    : personal && list[0] ? listEntryToMeta(list[0])
+      : firstReady?.status === 'ready' ? firstReady.metas[0] : undefined
+  const firstKey = firstMeta ? `${firstMeta.type}:${firstMeta.id}` : ''
   useEffect(() => {
-    if (!hero.get() && firstReady?.status === 'ready' && firstReady.metas[0]) hero.set(firstReady.metas[0])
-  }, [firstReady])
+    if (!hero.get() && firstMeta) hero.set(firstMeta)
+    // firstKey diz quando o primeiro cartao muda.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstKey])
 
   // Primeiro foco quando a primeira fileira chega.
   useEffect(() => {
@@ -104,7 +168,6 @@ export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps
   // As fileiras chegam em qualquer ordem, e o primeiro foco vai para a que
   // chegar antes: o app abria no meio da pagina. Quando a do topo chega, volta
   // para ela - se ninguem mexeu no controle ainda.
-  const touched = useRef(false)
   useEffect(() => {
     const onKey = () => { touched.current = true }
     window.addEventListener('keydown', onKey, true)
@@ -124,18 +187,17 @@ export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps
   for (const entry of recents) {
     if (entry.durationMs > 0 && !isFinished(entry) && entry.positionMs > 30_000) progressOf.set(`${entry.type}:${entry.catalogId}`, entry.positionMs / entry.durationMs)
   }
-  const continuing = personal ? splitRecents(recents).watching.slice(0, 12) : []
   let index = 0
 
   return (
     <div className="tv-browse" ref={rootRef}>
-      <Hero />
+      <Hero active={active} />
       <div className="tv-rows" data-scroll="0">
         <div className="tv-scroll-inner">
         {continuing.length > 0 ? (
           <Row title="Continuar assistindo" first={index++ === 0}>
             {continuing.map((entry) => {
-              const asMeta: CatalogMeta = { id: entry.catalogId, type: entry.type, name: entry.name, poster: entry.poster, background: entry.background, releaseInfo: '' }
+              const asMeta = entryMeta(entry)
               return <ContinueCard key={entry.key} entry={entry} onSelect={() => (onResume ? onResume(entry) : onOpen(asMeta))} onFocusMeta={() => hero.set(asMeta)} />
             })}
           </Row>

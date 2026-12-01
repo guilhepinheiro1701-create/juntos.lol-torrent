@@ -1,5 +1,6 @@
 import type { CatalogMeta } from '../catalog/tmdb'
 import { formatClock, type RecentEntry } from '../recents'
+import { sized } from './art'
 
 /** "restam 23 min", ou o ponto em que parou quando a duracao e desconhecida. */
 export function remainingLabel(entry: Pick<RecentEntry, 'positionMs' | 'durationMs'>): string {
@@ -10,15 +11,6 @@ export function remainingLabel(entry: Pick<RecentEntry, 'positionMs' | 'duration
   return formatClock(entry.positionMs)
 }
 
-
-/**
- * O tamanho que a TV precisa de cada imagem do TMDB. O catalogo manda fundos
- * em "original" (ate 4K): decodificar isso a cada foco era o que travava.
- */
-export function sized(url: string | undefined, size: 'w185' | 'w342' | 'w500' | 'w780' | 'w1280'): string | undefined {
-  if (!url) return url
-  return url.replace(/(image\.tmdb\.org\/t\/p\/)(original|w\d+)\//, `$1${size}/`)
-}
 
 /**
  * O titulo em foco, fora do React das fileiras: focar um cartao so redesenha
@@ -39,6 +31,21 @@ export const hero = {
   },
 }
 
+
+/** O item do historico como um cartao do catalogo. */
+export function entryMeta(entry: RecentEntry): CatalogMeta {
+  return { id: entry.catalogId, type: entry.type, name: entry.name, poster: entry.poster, background: entry.background, releaseInfo: '' }
+}
+
+/** A arte grande que o destaque, os detalhes e a abertura usam. */
+export function backdropOf(meta: Pick<CatalogMeta, 'background' | 'poster'>): string | undefined {
+  return sized(meta.background, 'w1280') || sized(meta.poster, 'w780')
+}
+
+/** O que o destaque precisa saber de um cartao sem passar pelo React. */
+export function cardData(meta: CatalogMeta) {
+  return { 'data-title': `${meta.type}:${meta.id}`, 'data-art': backdropOf(meta) }
+}
 
 /** A arte pequena (barata de desfocar) que tinge o fundo com as cores do titulo. */
 export function ambientOf(meta: Pick<CatalogMeta, 'background' | 'poster'>): string | undefined {
