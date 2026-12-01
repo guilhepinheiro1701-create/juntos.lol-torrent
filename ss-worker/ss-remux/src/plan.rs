@@ -41,6 +41,8 @@ pub struct SourcePlan {
     /// sample entry but not av01/vp09, and without CODECS in the master it
     /// opens the SourceBuffers wrong and fails on the first audio append.
     pub video_codecs: Option<String>,
+    /// A taxa de quadros (numerador, denominador), so quando e constante.
+    pub video_rate: Option<(u32, u32)>,
     pub audios: Vec<AudioTrack>,
     pub duration_ms: u64,
     pub subtitles: Vec<SubtitleTrack>,
@@ -114,6 +116,10 @@ struct ProbeStream {
     level: Option<i64>,
     #[serde(default)]
     pix_fmt: Option<String>,
+    #[serde(default)]
+    r_frame_rate: Option<String>,
+    #[serde(default)]
+    avg_frame_rate: Option<String>,
     #[serde(default)]
     channels: Option<u32>,
     #[serde(default)]
@@ -190,6 +196,26 @@ fn video_codec_attr(codec: &str, profile: Option<&str>, level: Option<i64>, pix_
     }
 }
 
+/// As taxas de filme e TV, como o ffmpeg as escreve.
+const VIDEO_RATES: &[(u32, u32)] =
+    &[(24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (50, 1), (60000, 1001), (60, 1)];
+
+/// A taxa conhecida que bate com a nominal e a media do ffprobe. Um MKV sem a
+/// taxa no cabecalho vem como 25822/1077 (23,976), e num video de taxa
+/// variavel as duas discordam: nenhum numero unico seria verdade.
+fn constant_rate(nominal: Option<&str>, average: Option<&str>) -> Option<(u32, u32)> {
+    let parse = |rate: Option<&str>| -> Option<f64> {
+        let (num, den) = rate?.split_once('/')?;
+        let (num, den) = (num.parse::<u32>().ok()?, den.parse::<u32>().ok()?);
+        (den > 0).then(|| f64::from(num) / f64::from(den))
+    };
+    let (nominal, average) = (parse(nominal)?, parse(average)?);
+    VIDEO_RATES.iter().copied().find(|&(num, den)| {
+        let rate = f64::from(num) / f64::from(den);
+        (rate - nominal).abs() < rate * 0.0004 && (rate - average).abs() < rate * 0.0004
+    })
+}
+
 fn parse_mkv_duration(tag: &str) -> Option<u64> {
     let mut parts = tag.split(':');
     let h: u64 = parts.next()?.parse().ok()?;
@@ -203,6 +229,7 @@ pub fn plan_streams(probe_json: &str) -> anyhow::Result<SourcePlan> {
     let chapters = plan_chapters(&doc.chapters);
     let mut video_codec = None;
     let mut video_codecs = None;
+    let mut video_rate = None;
     let mut audios = Vec::new();
     let mut audio_index = 0usize;
     let mut subtitles = Vec::new();
@@ -226,6 +253,10 @@ pub fn plan_streams(probe_json: &str) -> anyhow::Result<SourcePlan> {
                             stream.profile.as_deref(),
                             stream.level,
                             stream.pix_fmt.as_deref(),
+                        );
+                        video_rate = constant_rate(
+                            stream.r_frame_rate.as_deref(),
+                            stream.avg_frame_rate.as_deref(),
                         );
                         video_codec = Some(codec);
                     }
@@ -286,7 +317,7 @@ pub fn plan_streams(probe_json: &str) -> anyhow::Result<SourcePlan> {
     if duration_ms == 0 {
         bail!("source reports no usable duration");
     }
-    Ok(SourcePlan { video_codec, video_codecs, audios, duration_ms, subtitles, bitmap_subtitles, attachments,
+    Ok(SourcePlan { video_codec, video_codecs, video_rate, audios, duration_ms, subtitles, bitmap_subtitles, attachments,
         chapters,
     })
 }
@@ -414,7 +445,14 @@ pub fn ffmpeg_args(
         // Sem a caixa dvcC/dvvC, que esta copia nao leva, ninguem le os dados
         // de Dolby Vision (NALs 62 e 63): so ocupam o decodificador da TV. A
         // imagem HDR10 de baixo fica igual.
-        args.extend(["-bsf:v".into(), "filter_units=remove_types=62-63".into()]);
+        let mut filters = "filter_units=remove_types=62-63".to_string();
+        // Muitos HEVC nao dizem a taxa dentro do video. Num 4K de 24 quadros
+        // assim, a TV mostrou 20 quadros no ritmo de 30 por segundo e segurou
+        // a imagem ate alcancar o relogio, a cada 0,83 s.
+        if let Some((num, den)) = plan.video_rate {
+            filters.push_str(&format!(",hevc_metadata=tick_rate={num}/{den}:num_ticks_poc_diff_one=1"));
+        }
+        args.extend(["-bsf:v".into(), filters]);
     }
     let mut var_map = vec!["v:0,agroup:aud".to_string()];
     for (out_index, audio) in plan.audios.iter().enumerate() {
@@ -579,6 +617,24 @@ mod tests {
         };
         assert!(args("hevc").contains("-c:v copy -tag:v hvc1 -bsf:v filter_units=remove_types=62-63"));
         assert!(!args("h264").contains("-bsf"));
+    }
+
+    #[test]
+    fn hevc_carries_its_frame_rate_only_when_it_is_constant() {
+        let args = |codec: &str, nominal: &str, average: &str| {
+            let video = format!(r#""codec_name":"{codec}","r_frame_rate":"{nominal}","avg_frame_rate":"{average}""#);
+            let plan = plan_streams(&PROBE.replace(r#""codec_name":"h264""#, &video)).unwrap();
+            ffmpeg_args(&["http://x/in".to_string()], "http://x/out", "", &plan, &RunSeek::default(), None).join(" ")
+        };
+        let film = args("hevc", "24000/1001", "24000/1001");
+        assert!(film.contains("filter_units=remove_types=62-63,hevc_metadata=tick_rate=24000/1001:num_ticks_poc_diff_one=1 "));
+        assert!(args("hevc", "25/1", "12500/500").contains("tick_rate=25/1:"));
+        assert!(args("hevc", "25822/1077", "25822/1077").contains("tick_rate=24000/1001:"));
+        assert!(args("hevc", "24/1", "24/1").contains("tick_rate=24/1:"));
+        for (nominal, average) in [("60/1", "24000/1001"), ("24/1", "24000/1001"), ("0/0", "0/0"), ("90000/1", "90000/1"), ("24", "24/1")] {
+            assert!(!args("hevc", nominal, average).contains("hevc_metadata"), "{nominal} {average}");
+        }
+        assert!(!args("h264", "24000/1001", "24000/1001").contains("-bsf"));
     }
 
     #[test]
