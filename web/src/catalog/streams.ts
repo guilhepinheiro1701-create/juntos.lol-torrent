@@ -77,7 +77,7 @@ const DUAL_MARKER = /(?:^|[^a-zà-ú])dual(?:[\s._-]?(?:audio|áudio)|(?![a-zà-
 const NAMES_PORTUGUESE = /portugu[eê]s|pt-?br/i
 // Só nomes em inglês e siglas: um site brasileiro escreve "Dual Áudio
 // (Japonês)", e isso continua valendo como dublado.
-const NAMES_OTHER_DUB = /(?:^|[^a-zà-ú])(?:hindi|hin|tamil|tam|telugu|tel|malayalam|kannada|bengali|punjabi|marathi|urdu|esubs?|italian|ita|french|fre|fra|vff|truefrench|spanish|spa|latino|castellano|german|ger|russian|rus|ukrainian|ukr|polish|turkish|chinese|chi|korean|kor|japanese|jpn|jap|thai)(?![a-zà-ú])/i
+const NAMES_OTHER_DUB = /(?:^|[^a-zà-ú])(?:hindi|hin|tamil|tam|telugu|tel|malayalam|kannada|bengali|punjabi|marathi|urdu|esubs?|italian|ita|french|fre|fra|vff|truefrench|spanish|spa|esp|latino|lat|latam|castellano|german|ger|russian|rus|ukrainian|ukr|polish|turkish|chinese|chi|korean|kor|japanese|jpn|jap|thai)(?![a-zà-ú])/i
 const RELEASE_TAGS_START = /(?:^|[^a-z0-9])(?:(?:19|20)\d\d|\d{3,4}p|s\d\d(?:e\d\d)?)(?![a-z0-9])/i
 
 /**

@@ -29,7 +29,7 @@ describe('parseStreamTitle', () => {
   })
 
   it('does not take a dual of other languages for Brazilian', () => {
-    for (const label of ['Movie (2026) 2160p 4K HDR10 DV WEB-DL Dual Audio [Hindi + English] ESub', 'Movie.2022.1080p.Dual.ITA.ENG', 'Show S01 Dual Audio (English-Japanese)', 'Individual 2021 1080p', 'Congresso Internacional 2021 1080p']) {
+    for (const label of ['Movie (2026) 2160p 4K HDR10 DV WEB-DL Dual Audio [Hindi + English] ESub', 'Movie.2022.1080p.Dual.ITA.ENG', 'Loki.S01e04.2021.1080P-Dual-Lat.mp4', 'Serie S02E01 1080p Dual Latam', 'Show S01 Dual Audio (English-Japanese)', 'Individual 2021 1080p', 'Congresso Internacional 2021 1080p']) {
       expect(parseStreamTitle(label).languages, label).toEqual([])
     }
     // O titulo corta os idiomas, mas o nome do arquivo os diz.

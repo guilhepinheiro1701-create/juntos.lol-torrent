@@ -210,7 +210,9 @@ export async function startTitle(
 /** Marcada como dublada so por dizer "dual", antes de isForeignDual existir. */
 function wronglyDubbed(stream: CatalogStream): boolean {
   const fileName = stream.location.kind === 'torrent' ? stream.location.fileName : ''
-  return stream.languages.length === 1 && stream.languages[0] === '🇧🇷' && isForeignDual(`${stream.label} ${fileName}`)
+  // Guardada antes de o nome ser entendido ("Dual-Lat" era espanhol), a
+  // versao pode vir marcada como brasileira junto com a bandeira de verdade.
+  return stream.languages.includes('🇧🇷') && isForeignDual(`${stream.label} ${fileName}`)
 }
 
 /** Uma fonte em poucas palavras, para a tela de abertura. */
