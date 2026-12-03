@@ -477,7 +477,8 @@ impl Remux {
 
         let prefix = plan::region_prefix(spec.region);
         let end_seconds = (spec.end_ms > 0).then(|| spec.end_ms as f64 / 1000.0);
-        let args = plan::ffmpeg_args(&input_urls, &output_base, &prefix, &source, &seek, end_seconds);
+        let mut args = plan::ffmpeg_args(&input_urls, &output_base, &prefix, &source, &seek, end_seconds);
+        let mut rate_written = source.video_rate.is_some();
 
         let cleanup = |bridge: &Bridge| {
             for cap in &input_caps {
@@ -520,6 +521,17 @@ impl Remux {
                     }
                 };
                 if let Some(status) = process_done? {
+                    // Alguns arquivos tem dados de tempo que o filtro da taxa
+                    // de quadros nao sabe reescrever: ele recusa ao comecar, e
+                    // o filme sai como antes, sem ele.
+                    let refused = !status.success() && rate_written && run_sink.closed_count() == 0
+                        && plan::bitstream_filter_refused(&stderr_tail.lock());
+                    if refused {
+                        tracing::warn!(run = %spec.run_id, "frame rate filter refused this video; remuxing without it");
+                        rate_written = false;
+                        args = plan::ffmpeg_args(&input_urls, &output_base, &prefix, &plan::without_rate(&source), &seek, end_seconds);
+                        continue 'attempts;
+                    }
                     break 'attempts Some((status, stderr_tail.clone()));
                 }
                 ticker.tick().await;

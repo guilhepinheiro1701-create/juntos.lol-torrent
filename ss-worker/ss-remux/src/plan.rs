@@ -196,6 +196,17 @@ fn video_codec_attr(codec: &str, profile: Option<&str>, level: Option<i64>, pix_
     }
 }
 
+/// O ffmpeg parou porque um filtro nao aceitou o video, antes de produzir
+/// qualquer coisa: a mesma copia sem a taxa de quadros ainda funciona.
+pub fn bitstream_filter_refused(stderr: &str) -> bool {
+    stderr.contains("Error initializing bitstream filter") || stderr.contains("Failed to write extradata")
+}
+
+/// A mesma copia, sem escrever a taxa de quadros no video.
+pub fn without_rate(plan: &SourcePlan) -> SourcePlan {
+    SourcePlan { video_rate: None, ..plan.clone() }
+}
+
 /// As taxas de filme e TV, como o ffmpeg as escreve.
 const VIDEO_RATES: &[(u32, u32)] =
     &[(24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (50, 1), (60000, 1001), (60, 1)];
@@ -453,6 +464,15 @@ pub fn ffmpeg_args(
             filters.push_str(&format!(",hevc_metadata=tick_rate={num}/{den}:num_ticks_poc_diff_one=1"));
         }
         args.extend(["-bsf:v".into(), filters]);
+    } else if plan.video_codec == "h264" {
+        // O mesmo para H.264, que conta em meios quadros (por isso o dobro).
+        // Num episodio de 24 quadros que dizia 90 mil por segundo, a TV
+        // engasgava. Marcar a taxa como fixa (fixed_frame_rate_flag) faz o
+        // filtro recusar quase todo H.264; se ainda recusar, o video sai sem
+        // ele (lib.rs).
+        if let Some((num, den)) = plan.video_rate {
+            args.extend(["-bsf:v".into(), format!("h264_metadata=tick_rate={}/{den}", num * 2)]);
+        }
     }
     let mut var_map = vec!["v:0,agroup:aud".to_string()];
     for (out_index, audio) in plan.audios.iter().enumerate() {
@@ -634,7 +654,15 @@ mod tests {
         for (nominal, average) in [("60/1", "24000/1001"), ("24/1", "24000/1001"), ("0/0", "0/0"), ("90000/1", "90000/1"), ("24", "24/1")] {
             assert!(!args("hevc", nominal, average).contains("hevc_metadata"), "{nominal} {average}");
         }
-        assert!(!args("h264", "24000/1001", "24000/1001").contains("-bsf"));
+        assert!(args("h264", "24000/1001", "24000/1001").contains("-bsf:v h264_metadata=tick_rate=48000/1001 "));
+        assert!(args("h264", "25/1", "25/1").contains("h264_metadata=tick_rate=50/1 "));
+        assert!(!args("h264", "60/1", "24000/1001").contains("-bsf"));
+        assert!(!args("vp9", "24/1", "24/1").contains("-bsf"));
+        let film = plan_streams(&PROBE.replace(r#""codec_name":"h264""#, r#""codec_name":"h264","r_frame_rate":"24/1","avg_frame_rate":"24/1""#)).unwrap();
+        let plain = ffmpeg_args(&["http://x/in".to_string()], "http://x/out", "", &without_rate(&film), &RunSeek::default(), None).join(" ");
+        assert!(!plain.contains("-bsf"));
+        assert!(bitstream_filter_refused("[vost#0:0/copy @ 0x1] Error initializing bitstream filter: h264_metadata"));
+        assert!(!bitstream_filter_refused("Stream ends prematurely at 0"));
     }
 
     #[test]

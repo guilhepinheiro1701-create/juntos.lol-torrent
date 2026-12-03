@@ -8,12 +8,18 @@ type Translate = ((key: string) => string) & { language?: string }
 
 const PREFS_KEY = 'ss.basic-prefs.v1'
 
-function readPrefs(): { quality: QualityChoice; language: LanguageChoice } {
+/**
+ * Sem escolha salva, quem usa o site em portugues comeca no dublado, como na
+ * TV: em "automatica" a dublagem ganhava pouco, e uma fonte estrangeira com
+ * mais seeds passava na frente.
+ */
+function readPrefs(portuguese: boolean): { quality: QualityChoice; language: LanguageChoice } {
+  const language: LanguageChoice = portuguese ? 'dubbed' : 'auto'
   try {
     const value = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null') as { quality?: QualityChoice; language?: LanguageChoice } | null
-    return { quality: value?.quality ?? 'auto', language: value?.language ?? 'auto' }
+    return { quality: value?.quality ?? 'auto', language: value?.language ?? language }
   } catch {
-    return { quality: 'auto', language: 'auto' }
+    return { quality: 'auto', language }
   }
 }
 
@@ -37,7 +43,7 @@ interface BasicPickerProps {
  * resolve. A lista completa continua no modo avancado, nas configuracoes.
  */
 export function BasicPicker({ streams, onWatch, onDownload, live, t }: BasicPickerProps) {
-  const initial = useMemo(readPrefs, [])
+  const initial = useMemo(() => readPrefs(t.language !== 'en'), [t.language])
   const qualities = useMemo(() => availableQualities(streams), [streams])
   const languages = useMemo(() => availableLanguages(streams), [streams])
   const [quality, setQuality] = useState<QualityChoice>(initial.quality)
