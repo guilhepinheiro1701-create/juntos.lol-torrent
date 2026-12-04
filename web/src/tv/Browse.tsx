@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CatalogMeta } from '../catalog/tmdb'
 import { listEntryToMeta, toggleList, useInList, useMyList } from '../myList'
 import { isFinished, recentFor, subscribeRecents, type RecentEntry } from '../recents'
 import { Ambient } from './Ambient'
 import { ContinueCard } from './Continue'
-import { catalog, meta as loadMeta, savedCatalog, type RowDef } from './data'
+import { CATEGORIES, meta as loadMeta, rowCatalog, savedCatalog, studiosList, tasteRows, type Category, type RowDef, type Studio } from './data'
 import { focusFirst } from './focus'
-import { GlassRound, Icon, PosterCard, Row, TitleArt, Top10Card } from './ui'
+import { CategoryCard, GlassRound, Icon, PosterCard, Row, StudioCard, TitleArt, Top10Card } from './ui'
 import { loadImage } from './art'
 import { Backdrop } from './Backdrop'
 import { ambientOf, backdropOf, entryMeta, hero, remainingLabel } from './media'
@@ -22,6 +22,9 @@ export interface BrowseProps {
   active: boolean
   onOpen: (meta: CatalogMeta) => void
   onResume?: (entry: RecentEntry) => void
+  /** Os cartoes de categorias e produtoras (so no inicio). */
+  onCategory?: (category: Category) => void
+  onStudio?: (studio: Studio) => void
 }
 
 type RowState = { status: 'loading' } | { status: 'ready'; metas: CatalogMeta[] } | { status: 'error' }
@@ -57,7 +60,9 @@ function tintCard(title: string, color: string | null) {
 }
 
 /** O titulo do destaque: segue o cartao focado, trocando so depois de uma pausa. */
-function useHeroShown(active: boolean): { shown: CatalogMeta | null; known: Brief | null } {
+function useHeroShown(active: boolean, deepNow: () => boolean): { shown: CatalogMeta | null; known: Brief | null } {
+  const deep = useRef(deepNow)
+  deep.current = deepNow
   const [detail, setDetail] = useState<{ of: CatalogMeta; brief: Brief } | null>(null)
   const [shown, setShown] = useState<CatalogMeta | null>(hero.get)
   // Espera a pessoa parar num cartao: passar rapido nao troca a imagem grande.
@@ -68,7 +73,9 @@ function useHeroShown(active: boolean): { shown: CatalogMeta | null; known: Brie
     const off = hero.subscribe(() => {
       window.clearTimeout(timer)
       if (first) { first = false; setShown(hero.get()); return }
-      timer = window.setTimeout(() => setShown(hero.get()), SETTLE_MS)
+      // Longe do topo a arte esta escondida: trocar so gastaria a TV (decodificar,
+      // desfocar, medir a cor) na hora em que a pessoa aperta a proxima tecla.
+      timer = window.setTimeout(() => { if (!deep.current()) setShown(hero.get()) }, SETTLE_MS)
     })
     // Outra parte da tela pode ter escolhido antes desta comecar a ouvir.
     if (first && hero.get()) { first = false; setShown(hero.get()) }
@@ -169,29 +176,68 @@ function slice(row: RowDef, metas: CatalogMeta[]): CatalogMeta[] {
   return row.top10 ? metas.slice(0, 10) : metas.slice(row.skip ?? 0, (row.skip ?? 0) + 24)
 }
 
-export function Browse({ rows, personal, active, onOpen, onResume, onPlay }: BrowseProps) {
+/** As listas guardadas so valem para as fileiras do catalogo (nao produtora nem recomendacao filtrada). */
+function savedFor(row: RowDef) {
+  return row.studio || row.exclude ? null : savedCatalog(row.type, row.genre)
+}
+
+function useStudios(on: boolean): Studio[] {
+  const [list, setList] = useState<Studio[]>([])
+  useEffect(() => {
+    if (!on) return
+    let live = true
+    void studiosList().then((found) => { if (live) setList(found) })
+    return () => { live = false }
+  }, [on])
+  return list
+}
+
+export function Browse({ rows: baseRows, personal, active, onOpen, onResume, onPlay, onCategory, onStudio }: BrowseProps) {
   // As fileiras guardadas aparecem no primeiro quadro.
   const [states, setStates] = useState<Record<string, RowState>>(() => {
     const first: Record<string, RowState> = {}
-    for (const row of rows) {
-      const saved = savedCatalog(row.type, row.genre)
+    for (const row of baseRows) {
+      const saved = savedFor(row)
       first[row.key] = saved ? { status: 'ready', metas: slice(row, saved.metas) } : { status: 'loading' }
     }
     return first
   })
   const list = useMyList()
   const recents = useRecents(active)
+  // As recomendacoes do perfil: do que ele viu por ultimo e do que marcou.
+  const tastes = personal ? [
+    ...recents.slice(0, 4).map((entry) => ({ type: entry.type, id: entry.catalogId, name: entry.name, watched: true })),
+    ...list.slice(0, 3).map((entry) => ({ type: entry.type, id: entry.id, name: entry.name, watched: false })),
+  ] : []
+  const tasteKey = tastes.map((t) => `${t.type}:${t.id}`).join(',')
+  // Sem a ficha guardada nao ha genero: busca agora, a fileira vem na proxima vez.
+  const [briefs, gotBriefs] = useState(0)
+  useEffect(() => {
+    let live = true
+    const missing = tastes.slice(0, 4).filter((taste) => !readBrief(taste.type, taste.id))
+    if (missing.length > 0) {
+      void Promise.all(missing.map((taste) => loadMeta(taste.type, taste.id))).then(() => { if (live) gotBriefs((n) => n + 1) })
+    }
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasteKey])
+  const forYou = useMemo(() => tasteRows(tastes, (type, id) => readBrief(type, id)?.genres),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tasteKey, briefs])
+  const rows = useMemo(() => [...baseRows, ...forYou], [baseRows, forYou])
+  const studios = useStudios(Boolean(onStudio))
   const rootRef = useRef<HTMLDivElement>(null)
-  const { shown, known } = useHeroShown(active)
+  const { shown, known } = useHeroShown(active, () => rootRef.current?.classList.contains('is-deep') ?? false)
   const focusedOnce = useRef(false)
   const touched = useRef(false)
 
   useEffect(() => {
     let live = true
     for (const row of rows) {
-      const saved = savedCatalog(row.type, row.genre)
+      const saved = savedFor(row)
       if (saved?.fresh) continue
-      catalog(row.type, row.genre).then((metas) => {
+      if (!saved) setStates((prev) => (prev[row.key] ? prev : { ...prev, [row.key]: { status: 'loading' } }))
+      rowCatalog(row).then((metas) => {
         // Com a fileira ja na tela e a pessoa navegando, nada muda de lugar
         // debaixo dela: a lista nova, ja guardada, entra na proxima abertura.
         if (!live || (saved && touched.current)) return
@@ -201,7 +247,7 @@ export function Browse({ rows, personal, active, onOpen, onResume, onPlay }: Bro
     return () => { live = false }
   }, [rows])
 
-  const firstReady = rows.map((row) => states[row.key]).find((state) => state?.status === 'ready')
+  const firstReady = baseRows.map((row) => states[row.key]).find((state) => state?.status === 'ready')
   const continuing = personal ? splitRecents(recents).watching.slice(0, 12) : []
   // O primeiro destaque e o do primeiro cartao da tela, o mesmo que vai
   // receber o foco: outro apareceria so para ser trocado em seguida.
@@ -231,7 +277,7 @@ export function Browse({ rows, personal, active, onOpen, onResume, onPlay }: Bro
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
-  const topReady = rows.map((row) => states[row.key]).find((state) => state?.status !== 'error')?.status === 'ready'
+  const topReady = baseRows.map((row) => states[row.key]).find((state) => state?.status !== 'error')?.status === 'ready'
   useEffect(() => {
     if (!active || !topReady) return
     const timer = window.setTimeout(() => {
@@ -264,6 +310,26 @@ export function Browse({ rows, personal, active, onOpen, onResume, onPlay }: Bro
   }
   let index = 0
 
+  const renderRow = (row: RowDef) => {
+    const state = states[row.key]
+    if (state?.status === 'error') return null
+    if (!state || state.status === 'loading') {
+      return (
+        <Row key={row.key} title={row.title} first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
+          {Array.from({ length: 8 }, (_, i) => <div key={i} className={row.top10 ? 'tv-top10 tv-skeleton' : 'tv-poster tv-skeleton'} />)}
+        </Row>
+      )
+    }
+    if (state.metas.length === 0) return null
+    return (
+      <Row key={row.key} title={row.title} first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
+        {state.metas.map((meta, i) => (row.top10
+          ? <Top10Card key={meta.id} meta={meta} rank={i + 1} onSelect={onOpen} />
+          : <PosterCard key={meta.id} meta={meta} onSelect={onOpen} progress={progressOf.get(`${meta.type}:${meta.id}`)} />))}
+      </Row>
+    )
+  }
+
   return (
     <div className="tv-browse" ref={rootRef}>
       <HeroBackdrop shown={shown} known={known} />
@@ -286,25 +352,20 @@ export function Browse({ rows, personal, active, onOpen, onResume, onPlay }: Bro
             })}
           </Row>
         ) : null}
-        {rows.map((row) => {
-          const state = states[row.key]
-          if (state?.status === 'error') return null
-          if (!state || state.status === 'loading') {
-            return (
-              <Row key={row.key} title={row.title} first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
-                {Array.from({ length: 8 }, (_, i) => <div key={i} className={row.top10 ? 'tv-top10 tv-skeleton' : 'tv-poster tv-skeleton'} />)}
-              </Row>
-            )
-          }
-          if (state.metas.length === 0) return null
-          return (
-            <Row key={row.key} title={row.title} first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
-              {state.metas.map((meta, i) => (row.top10
-                ? <Top10Card key={meta.id} meta={meta} rank={i + 1} onSelect={onOpen} />
-                : <PosterCard key={meta.id} meta={meta} onSelect={onOpen} progress={progressOf.get(`${meta.type}:${meta.id}`)} />))}
-            </Row>
-          )
-        })}
+        {/* O Top 10, depois as recomendacoes do perfil, as categorias e as produtoras, e o resto do catalogo. */}
+        {baseRows.slice(0, 2).map(renderRow)}
+        {forYou.map(renderRow)}
+        {onCategory ? (
+          <Row title="Categorias" first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
+            {CATEGORIES.map((category) => <CategoryCard key={category.key} category={category} onSelect={onCategory} />)}
+          </Row>
+        ) : null}
+        {onStudio && studios.length > 0 ? (
+          <Row title="Produtoras e canais" first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
+            {studios.map((studio) => <StudioCard key={studio.id} studio={studio} onSelect={onStudio} />)}
+          </Row>
+        ) : null}
+        {baseRows.slice(2).map(renderRow)}
         <div className="tv-rows-end" />
         </div>
       </div>

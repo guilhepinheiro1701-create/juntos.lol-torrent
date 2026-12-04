@@ -13,7 +13,38 @@ const H = 180
 let current: string | null = null
 const listeners = new Set<(url: string | null) => void>()
 
-/** Desenha a arte desfocada (chamado pela luz ambiente, que ja tem a imagem). */
+/** Quanto o destaque precisa ficar parado antes de o vidro ser refeito. */
+const QUIET_MS = 1200
+let later = 0
+let waiting: HTMLImageElement | null = null
+
+type IdleWindow = Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number }
+
+/**
+ * Pede o vidro de uma arte nova, sem pressa. Desfocar e codificar a imagem
+ * leva ~100 ms numa TV lenta: feito a cada destaque, caia justo na proxima
+ * tecla. Agora so quando o destaque fica parado, num momento ocioso, ou na
+ * hora se o menu abrir antes disso (flushFrost).
+ */
+export function frostLater(image: HTMLImageElement): void {
+  waiting = image
+  window.clearTimeout(later)
+  later = window.setTimeout(() => {
+    const idle = (window as IdleWindow).requestIdleCallback
+    if (idle) idle(flushFrost, { timeout: 2000 })
+    else flushFrost()
+  }, QUIET_MS)
+}
+
+/** Faz agora o vidro que estava esperando, se houver. */
+export function flushFrost(): void {
+  window.clearTimeout(later)
+  const image = waiting
+  waiting = null
+  if (image) frostFrom(image)
+}
+
+/** Desenha a arte desfocada. */
 export function frostFrom(image: HTMLImageElement): void {
   try {
     const canvas = document.createElement('canvas')
@@ -51,8 +82,12 @@ export function useFrost(ref: RefObject<HTMLElement | null>, on: boolean, left: 
     }
     show(current)
     listeners.add(show)
+    // O menu abriu antes de o vidro novo ficar pronto: faz agora.
+    const nav = element.parentElement
+    nav?.addEventListener('focusin', flushFrost)
     return () => {
       listeners.delete(show)
+      nav?.removeEventListener('focusin', flushFrost)
       element.style.removeProperty('--frost')
     }
   }, [ref, on, left, top])

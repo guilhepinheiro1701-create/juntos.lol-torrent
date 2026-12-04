@@ -1,9 +1,18 @@
 // The TMDB addon (tmdb.elfhosted.com) is the metadata source: it speaks the
 // Stremio addon protocol like Cinemeta did, but answers in the viewer's
 // language and knows the IMDb id of everything, which is what the stream
-// plugins need. Every response is CORS-open, so the browser talks to it
-// directly — the server never proxies catalog traffic.
+// plugins need. Every response is CORS-open, so the site talks to it
+// directly. The TV app goes through its own server instead
+// (catalogViaServer, internal/httpapi/catalog.go), which keeps a copy on the
+// home network and falls back here when it cannot answer.
 const TMDB = 'https://tmdb.elfhosted.com'
+const SERVER = '/api/catalog'
+let origin = TMDB
+
+/** Catalog requests go through this page's server (the TV app does this). */
+export function catalogViaServer(): void {
+  origin = SERVER
+}
 
 function metadataBase(): string {
   // Mirrors useT: pt-BR unless the viewer picked English.
@@ -11,7 +20,7 @@ function metadataBase(): string {
   try {
     if (localStorage.getItem('ss.language') === 'en') language = 'en-US'
   } catch {}
-  return `${TMDB}/${encodeURIComponent(JSON.stringify({ language }))}`
+  return `${origin}/${encodeURIComponent(JSON.stringify({ language }))}`
 }
 
 export type MetaType = 'movie' | 'series'
@@ -88,10 +97,15 @@ const cache = new Map<string, Promise<unknown>>()
 async function getJSON<T>(url: string): Promise<T> {
   let pending = cache.get(url)
   if (!pending) {
-    pending = fetch(url).then((response) => {
+    const get = (from: string) => fetch(from).then((response) => {
       if (!response.ok) throw new Error(`tmdb ${response.status}`)
       return response.json() as Promise<unknown>
     })
+    // An older server has no copy to give (404) or cannot reach the internet
+    // itself: ask the addon directly, as before.
+    pending = url.startsWith(`${SERVER}/`)
+      ? get(url).catch(() => get(TMDB + url.slice(SERVER.length)))
+      : get(url)
     cache.set(url, pending)
     pending.catch(() => cache.delete(url))
   }
@@ -183,14 +197,25 @@ const GENRES_PT: Record<string, string> = {
   History: 'História', Music: 'Música', Western: 'Faroeste', Thriller: 'Thriller',
 }
 
+/** The catalog's genre for a genre name as a title page shows it (pt-BR or English). */
+export function genreFromLabel(label: string): string | undefined {
+  if (label in GENRES_PT) return label
+  return Object.keys(GENRES_PT).find((genre) => GENRES_PT[genre] === label)
+}
+
 function localizeGenre(genre: string, base: string): string {
   return base.includes('pt-BR') ? (GENRES_PT[genre] ?? genre) : genre
 }
 
-export async function fetchCatalog(type: MetaType, genre?: string): Promise<CatalogMeta[]> {
+/** A list's address after the addon origin (what the server's catalog copy is keyed by). */
+export function catalogPath(type: MetaType, genre?: string): string {
   const base = metadataBase()
   const extra = genre ? `/genre=${encodeURIComponent(localizeGenre(genre, base))}` : ''
-  const payload = await getJSON<unknown>(`${base}/catalog/${type}/tmdb.top${extra}.json`)
+  return `${base.slice(origin.length)}/catalog/${type}/tmdb.top${extra}.json`
+}
+
+export async function fetchCatalog(type: MetaType, genre?: string): Promise<CatalogMeta[]> {
+  const payload = await getJSON<unknown>(origin + catalogPath(type, genre))
   return parseCatalogMetas(payload, type)
 }
 

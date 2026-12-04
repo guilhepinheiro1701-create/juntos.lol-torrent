@@ -53,3 +53,5 @@ tv-samsung/saida/
 docs/referencias-appletv/*
 !docs/referencias-appletv/FONTES.md
 docs/comparacao-tv/
+docs/referencias-netflix/*
+!docs/referencias-netflix/FONTES.md

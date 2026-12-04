@@ -109,6 +109,24 @@ func (a *ArtCache) handle(c *gin.Context) {
 	c.File(name)
 }
 
+// O endereco de uma imagem do TMDB, como vem no catalogo.
+var artTMDB = regexp.MustCompile(`^https?://image\.tmdb\.org/t/p/(?:original|w\d+)/([A-Za-z0-9]{8,64}\.(?:jpg|png|webp))$`)
+
+// Warm baixa uma imagem do catalogo antes de alguem pedir. Espera a vez (no
+// maximo artParallel buscas juntas) e ignora o que nao for do TMDB.
+func (a *ArtCache) Warm(size, url string) {
+	match := artTMDB.FindStringSubmatch(url)
+	if match == nil || !artSizes[size] {
+		return
+	}
+	file := match[1]
+	name := filepath.Join(a.dir, size, file)
+	if _, err := os.Stat(name); err == nil {
+		return
+	}
+	_, _, _ = a.flight.Do(size+"/"+file, func() (any, error) { return nil, a.fetch(size, file, name) })
+}
+
 func (a *ArtCache) fetch(size, file, name string) error {
 	// Quem chegou logo depois de outra busca terminar ja encontra a imagem.
 	if _, err := os.Stat(name); err == nil {

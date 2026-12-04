@@ -2,11 +2,13 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -113,7 +115,22 @@ func NewServer(cfg config.Config, store *room.Store, opts ...ServerOption) *gin.
 	RegisterRelayRoute(r, options.torrentAccess.Service)
 	RegisterPluginFetchRoute(r.Group("/api"), NewPluginFetcher(cfg), options.pluginSessions, options.pluginQuota)
 	r.Group("/api").GET("/ratings/:type/:id", NewAgeRatings(os.Getenv("TMDB_API_KEY")).handle)
-	r.GET("/art/:size/:file", NewArtCache(filepath.Join(cfg.DataDir, "art")).handle)
+	art := NewArtCache(filepath.Join(cfg.DataDir, "art"))
+	r.GET("/art/:size/:file", art.handle)
+	catalogs := NewCatalogCache(filepath.Join(cfg.DataDir, "catalog"), art)
+	r.Group("/api").GET("/catalog/*path", catalogs.handle)
+	r.Group("/api").GET("/catalog-art/*path", catalogs.banners)
+	studios := NewStudios(filepath.Join(cfg.DataDir, "studios"), catalogs)
+	studios.Register(r.Group("/api"))
+	if cfg.DataDir != "" {
+		go catalogs.Refresh(context.Background())
+		go func() {
+			// Depois de o servidor assentar: sao algumas centenas de fichas.
+			time.Sleep(30 * time.Second)
+			studios.Warm(context.Background())
+		}()
+	}
+	NewProfilePhotos(filepath.Join(cfg.DataDir, "profile-photos")).Register(r)
 	registerFrontend(r, cfg.WebDir)
 	return r
 }

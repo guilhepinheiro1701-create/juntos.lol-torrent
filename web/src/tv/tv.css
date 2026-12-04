@@ -319,6 +319,7 @@ html.fx-glass .tv-nav:focus-within .tv-nav-panel:not(.is-liquid) { animation: fx
 .tv-card:focus { z-index: 2; will-change: transform; transform: translate3d(0, -10px, 0) scale(1.1); }
 .tv-poster:focus,
 .tv-wide:focus,
+.tv-category:focus, .tv-studio:focus,
 .tv-top10:focus .tv-top10-poster,
 .tv-episode:focus .tv-episode-thumb {
   box-shadow: 0 30px 46px -12px rgba(0, 0, 0, 0.8), 0 0 44px 6px var(--glow);
@@ -327,14 +328,14 @@ html.fx-glass .tv-nav:focus-within .tv-nav-panel:not(.is-liquid) { animation: fx
 .tv-top10:focus .tv-top10-rank { -webkit-text-stroke-color: #fff; }
 /* A borda de luz do vidro no cartao em foco: um contorno claro e um reflexo
    no alto, desenhados uma vez (gradiente fixo, so a opacidade muda). */
-.tv-poster::after, .tv-wide::after, .tv-top10-poster::after, .tv-episode-thumb::after {
+.tv-poster::after, .tv-wide::after, .tv-category::after, .tv-studio::after, .tv-top10-poster::after, .tv-episode-thumb::after {
   content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; pointer-events: none;
   border-radius: inherit;
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.5), inset 0 2px 0 rgba(255, 255, 255, 0.85);
   background: linear-gradient(165deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.04) 34%, rgba(255, 255, 255, 0) 60%);
   opacity: 0; transition: opacity 180ms ease;
 }
-.tv-poster:focus::after, .tv-wide:focus::after, .tv-top10:focus .tv-top10-poster::after, .tv-episode:focus .tv-episode-thumb::after { opacity: 1; }
+.tv-poster:focus::after, .tv-wide:focus::after, .tv-category:focus::after, .tv-studio:focus::after, .tv-top10:focus .tv-top10-poster::after, .tv-episode:focus .tv-episode-thumb::after { opacity: 1; }
 /* Reflexo que atravessa o cartao quando a pessoa para nele (so transform). */
 .tv-poster::before, .tv-wide::before, .tv-top10-poster::before, .tv-episode-thumb::before {
   content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 50%; z-index: 3; pointer-events: none;
@@ -683,24 +684,151 @@ html.fx-glass .tvp-menu {
    acesa.
    ====================================================================== */
 html.fx-lite .tv-ambient { display: none; }
-html.fx-lite .tv-poster:focus, html.fx-lite .tv-wide:focus,
+html.fx-lite .tv-poster:focus, html.fx-lite .tv-wide:focus, html.fx-lite .tv-category:focus, html.fx-lite .tv-studio:focus,
 html.fx-lite .tv-top10:focus .tv-top10-poster, html.fx-lite .tv-episode:focus .tv-episode-thumb {
   box-shadow: 0 0 0 3px #fff, 0 18px 28px -10px rgba(0, 0, 0, 0.85);
 }
 html.fx-lite .tv-btn:focus, html.fx-lite .tv-chip:focus, html.fx-lite .tv-key:focus, html.fx-lite .tvp-ctl:focus,
 html.fx-lite .tvp-option:focus, html.fx-lite .tv-nav-item:focus { box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4); }
 html.fx-lite .tv-poster::before, html.fx-lite .tv-wide::before, html.fx-lite .tv-top10-poster::before, html.fx-lite .tv-episode-thumb::before { display: none; }
-html.fx-lite .tv-glass { background-color: rgba(60, 64, 78, 0.62); }
+/* So fora do foco: em foco o botao de vidro fica branco, como os outros. */
+html.fx-lite .tv-glass:not(:focus) { background-color: rgba(60, 64, 78, 0.62); }
 html.fx-lite .tv-nav-panel { background-color: rgba(24, 27, 36, 0.5); }
 html.fx-lite .tvp-bar-row.is-active .tvp-bar-fill, html.fx-lite .tvp-bar-row.is-active .tvp-bar-knob { box-shadow: none; }
 
 /* Mouse / ponteiro: cursor de volta, hover com o mesmo visual do foco. */
 html.tv-pointer, html.tv-pointer body { cursor: default; }
 html.tv-pointer button { cursor: pointer; }
+/* Passar por cima ja foca (TvApp): o hover so vale para o que nao esta em
+   foco. Antes ele ganhava do foco e o botao focado ficava com o fundo
+   translucido e o texto preto do foco: um botao preto. */
 @media (hover: hover) {
-  html.tv-pointer .tv-card:hover { transform: translate3d(0, -6px, 0) scale(1.05); }
-  html.tv-pointer .tv-btn:hover, html.tv-pointer .tv-chip:hover, html.tv-pointer .tvp-ctl:hover { background-color: rgba(255, 255, 255, 0.26); }
+  html.tv-pointer .tv-card:hover:not(:focus) { transform: translate3d(0, -6px, 0) scale(1.05); }
+  html.tv-pointer .tv-btn:hover:not(:focus), html.tv-pointer .tv-chip:hover:not(:focus), html.tv-pointer .tvp-ctl:hover:not(:focus) { background-color: rgba(255, 255, 255, 0.26); }
 }
+
+/* ======================================================================
+   Categorias e produtoras (cartoes no inicio) e a pagina de cada uma
+   ====================================================================== */
+.tv-category, .tv-studio {
+  width: 360px; height: 202px; border-radius: 18px; overflow: hidden;
+  display: flex; align-items: flex-end; padding: 22px 24px; text-align: left;
+}
+.tv-category { background-color: #333; }
+.tv-category-art { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+/* A cor da categoria sobe do canto do nome e deixa a arte aparecer do outro lado. */
+.tv-category-tint { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+.tv-category-label { position: relative; z-index: 1; font-size: 38px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.05; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35); }
+.tv-studio {
+  align-items: center; justify-content: center; text-align: center;
+  background: linear-gradient(160deg, #262a38, #12141c);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 1.5px rgba(255, 255, 255, 0.08);
+}
+.tv-studio-logo {
+  display: block; max-width: 250px; max-height: 96px; object-fit: contain;
+  /* Todo logotipo em branco, como numa placa: cores de marca diferentes nao brigam. */
+  filter: brightness(0) invert(1); opacity: 0.92;
+}
+.tv-studio:focus .tv-studio-logo { opacity: 1; }
+/* Logo que ja e letra branca numa caixa colorida: fica como e. */
+.tv-studio-logo.is-marvel { filter: none; opacity: 1; max-height: 80px; }
+.tv-studio-name { max-width: 100%; font-size: 36px; line-height: 1.1; font-weight: 800; letter-spacing: -0.5px; color: #f1f3f8; }
+/* Cada produtora com um jeito proprio de escrever o nome (so tipografia). */
+.tv-studio-pixar, .tv-studio-dreamworks, .tv-studio-illumination { font-weight: 300; letter-spacing: 5px; text-transform: uppercase; font-size: 32px; }
+.tv-studio-marvel, .tv-studio-netflix, .tv-studio-hbo, .tv-studio-a24, .tv-studio-blumhouse { font-weight: 900; text-transform: uppercase; letter-spacing: 0; }
+.tv-studio-marvel { font-size: 32px; color: #fff; background: #d0181f; padding: 4px 12px; border-radius: 4px; }
+.tv-studio-netflix { color: #e50914; font-size: 42px; }
+.tv-studio-hbo, .tv-studio-a24 { font-size: 52px; }
+.tv-studio-disney, .tv-studio-disney-animation { font-style: italic; font-weight: 700; }
+.tv-studio-disney { font-size: 46px; }
+.tv-studio-ghibli { font-weight: 600; color: #9fd3ff; }
+.tv-studio-lucasfilm, .tv-studio-paramount, .tv-studio-universal, .tv-studio-warner { text-transform: uppercase; letter-spacing: 2px; font-size: 30px; }
+.tv-collection-title {
+  position: absolute; top: 40px; left: var(--left); z-index: 20; padding: 12px 28px; border-radius: 40px;
+  font-size: 30px; font-weight: 700;
+}
+
+/* ======================================================================
+   Abertura
+   ====================================================================== */
+.tv-boot {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 40%, #1b2030 0%, var(--bg) 70%);
+}
+.tv-boot-brand { font-size: 120px; font-weight: 800; letter-spacing: -3px; animation: tv-boot-in 700ms var(--spring) both; text-shadow: 0 0 60px rgba(120, 150, 255, 0.35); }
+.tv-boot-bar { width: 420px; height: 6px; margin-top: 46px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.tv-boot-bar span { display: block; height: 100%; background: #fff; border-radius: 3px; transform-origin: left center; transition: transform 300ms ease-out; }
+.tv-boot-text { margin-top: 22px; font-size: 26px; color: rgba(255, 255, 255, 0.6); }
+@keyframes tv-boot-in { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
+
+/* ======================================================================
+   Perfis
+   ====================================================================== */
+.tv-profiles {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 30%, #1b2030 0%, var(--bg) 70%);
+}
+.tv-profiles-brand { position: absolute; top: 56px; left: var(--left); font-size: 40px; font-weight: 800; letter-spacing: -1px; }
+.tv-profiles-title { font-size: 62px; font-weight: 800; letter-spacing: -1px; margin-bottom: 64px; }
+.tv-profiles-row { display: flex; justify-content: center; }
+.tv-profile {
+  position: relative; display: flex; flex-direction: column; align-items: center; margin: 0 26px; width: 220px;
+  transition: transform 240ms var(--spring);
+}
+.tv-avatar { display: block; overflow: hidden; border-radius: 50%; background: #20242f; }
+.tv-avatar img, .tv-avatar-art { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tv-profile-pic { width: 200px; height: 200px; box-shadow: 0 0 0 4px rgba(255, 255, 255, 0); transition: box-shadow 200ms ease; }
+.tv-profile-plus { display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.8); }
+.tv-profile-name { margin-top: 22px; font-size: 30px; font-weight: 600; color: rgba(255, 255, 255, 0.65); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-profile:focus { transform: scale(1.1); }
+.tv-profile:focus .tv-profile-pic { box-shadow: 0 0 0 5px #fff, 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 50px 8px rgba(150, 175, 255, 0.35); }
+.tv-profile:focus .tv-profile-name { color: #fff; }
+.tv-profile-pen {
+  position: absolute; top: 0; left: 10px; width: 200px; height: 200px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.45);
+}
+.tv-profiles-actions { margin-top: 70px; display: flex; justify-content: center; }
+
+.tv-profile-editor { justify-content: flex-start; padding-top: 80px; }
+.tv-profile-editor .tv-profiles-title { margin-bottom: 40px; }
+.tv-editor-body { display: flex; align-items: flex-start; }
+.tv-editor-side { display: flex; flex-direction: column; align-items: center; width: 560px; margin-right: 80px; }
+.tv-editor-pic { width: 180px; height: 180px; box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.85); }
+.tv-editor-name { margin: 26px 0 10px; min-width: 420px; padding: 14px 24px; border-radius: 14px; background: rgba(255, 255, 255, 0.1); font-size: 40px; font-weight: 700; text-align: center; }
+.tv-editor-name.is-empty { color: rgba(255, 255, 255, 0.35); }
+.tv-caret { display: inline-block; width: 3px; height: 40px; margin-left: 4px; vertical-align: -6px; background: #fff; animation: tv-caret 1s steps(1) infinite; }
+@keyframes tv-caret { 50% { opacity: 0; } }
+.tv-editor-keys .tv-key { width: 70px; }
+.tv-editor-keys .tv-key.is-wide { width: 250px; }
+.tv-editor-main { width: 1000px; }
+.tv-avatar-grid { margin: 16px 0 10px; }
+.tv-avatar-line { display: flex; margin-bottom: 22px; }
+.tv-avatar-pick { width: 104px; height: 104px; margin-right: 20px; border-radius: 50%; transition: transform 220ms var(--spring); }
+.tv-avatar-pick .tv-avatar { width: 104px; height: 104px; }
+.tv-avatar-pick.is-on .tv-avatar { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.85); }
+.tv-avatar-pick:focus { transform: scale(1.12); }
+.tv-avatar-pick:focus .tv-avatar { box-shadow: 0 0 0 5px #fff, 0 14px 30px rgba(0, 0, 0, 0.55); }
+.tv-btn .tv-icon + span { margin-left: 14px; }
+.tv-btn[disabled] { opacity: 0.4; }
+.tv-btn-danger { background: #c0392b; }
+.tv-btn-danger:focus { background: #ff5a47; color: #fff; }
+.tv-editor-warn { margin-top: 20px; font-size: 24px; color: #ffb4a8; }
+
+.tv-photo-qr { padding-top: 0; }
+.tv-qr-body { display: flex; align-items: center; margin-bottom: 40px; }
+.tv-qr-box { width: 460px; height: 460px; padding: 20px; border-radius: 28px; background: #fff; margin-right: 70px; display: flex; align-items: center; justify-content: center; }
+.tv-qr { display: block; }
+.tv-qr-wait { font-size: 120px; font-weight: 800; color: #c0392b; }
+.tv-qr-steps { width: 760px; font-size: 32px; line-height: 1.45; padding-left: 40px; }
+.tv-qr-steps li { margin-bottom: 14px; }
+.tv-qr-url { font-size: 26px; color: rgba(255, 255, 255, 0.75); list-style: none; margin-left: -40px; }
+.tv-qr-url b { color: #fff; word-break: break-all; }
+.tv-qr-error { list-style: none; margin-left: -40px; color: #ffb4a8; }
+.tv-qr-note { list-style: none; margin-left: -40px; font-size: 24px; color: rgba(255, 255, 255, 0.55); }
+
+/* O perfil no fim do menu. */
+.tv-nav-profile { margin-top: 18px; }
+.tv-nav-avatar { width: 40px; height: 40px; flex: none; }
 
 /* Leve: as mesmas animacoes, mais curtas (menos quadros para desenhar). */
 html.fx-lite .tv-card { transition-duration: 180ms; }

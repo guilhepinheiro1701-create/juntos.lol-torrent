@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { CatalogMeta } from './catalog/tmdb'
+import { scopedKey } from './profileScope'
 
 /**
  * "Minha lista": o que a pessoa marcou para ver depois. Fica no navegador,
@@ -23,7 +24,7 @@ const keyOf = (type: string, id: string) => `${type}:${id}`
 
 export function readList(): ListEntry[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown
+    const raw = JSON.parse(localStorage.getItem(scopedKey(KEY)) ?? '[]') as unknown
     if (!Array.isArray(raw)) return []
     return raw.filter((entry): entry is ListEntry => (
       typeof entry === 'object' && entry !== null
@@ -37,7 +38,7 @@ export function readList(): ListEntry[] {
 
 function write(entries: ListEntry[]) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(entries.slice(0, MAX)))
+    localStorage.setItem(scopedKey(KEY), JSON.stringify(entries.slice(0, MAX)))
   } catch {}
   window.dispatchEvent(new Event(EVENT))
 }
@@ -62,7 +63,7 @@ export function toggleList(meta: Pick<CatalogMeta, 'type' | 'id' | 'name' | 'pos
 }
 
 export function subscribeList(listener: () => void): () => void {
-  const onStorage = (event: StorageEvent) => { if (event.key === KEY) listener() }
+  const onStorage = (event: StorageEvent) => { if (event.key === scopedKey(KEY)) listener() }
   window.addEventListener(EVENT, listener)
   window.addEventListener('storage', onStorage)
   return () => {

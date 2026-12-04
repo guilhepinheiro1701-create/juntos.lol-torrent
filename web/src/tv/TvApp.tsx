@@ -4,7 +4,7 @@ import { translate } from '../i18n/useT'
 import { isTorrentError, torrentErrorKey } from '../torrentErrors'
 import { Browse } from './Browse'
 import { ContinueScreen } from './Continue'
-import { HOME_ROWS, MOVIE_ROWS, SERIES_ROWS } from './data'
+import { HOME_ROWS, MOVIE_ROWS, SERIES_ROWS, categoryRows, studioRows, type RowDef } from './data'
 import { Details } from './Details'
 import { KEY, focusElement, focusFirst, isKey, move, rememberContent, throttleRepeat, type Direction } from './focus'
 import { MyListScreen, Search } from './Search'
@@ -22,6 +22,9 @@ import { Backdrop } from './Backdrop'
 import { Clock } from './Clock'
 import { backdropOf, entryMeta } from './media'
 import { Icon } from './ui'
+import { exitApp, registerRemoteKeys } from './tizen'
+import { ProfileImage } from './avatars'
+import { currentProfile } from './profiles'
 
 type Section = 'search' | 'home' | 'continue' | 'movies' | 'series' | 'list' | 'settings'
 
@@ -29,6 +32,8 @@ type Layer =
   | { kind: 'details'; item: CatalogMeta; back: HTMLElement | null }
   | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; badges: string[]; next?: { label: string; play: () => void }; restart: (positionMs: number) => void; back: HTMLElement | null }
   | { kind: 'trailer'; ytId: string; back: HTMLElement | null }
+  /** Uma categoria ou produtora: as fileiras dela, com o destaque no topo. */
+  | { kind: 'collection'; title: string; rows: RowDef[]; back: HTMLElement | null }
 
 type NewLayer = Layer extends infer L ? (L extends Layer ? Omit<L, 'back'> : never) : never
 
@@ -64,27 +69,6 @@ const RESTART_EVERY_MS = 60_000
 
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
 
-interface TizenWindow {
-  tizen?: {
-    tvinputdevice?: { registerKey: (key: string) => void }
-    application?: { getCurrentApplication: () => { exit: () => void } }
-  }
-}
-
-/** Sem isso o controle Samsung nao manda as teclas de midia para a pagina. */
-function registerRemoteKeys() {
-  const tizen = (window as unknown as TizenWindow).tizen
-  for (const key of ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward']) {
-    try { tizen?.tvinputdevice?.registerKey(key) } catch {}
-  }
-}
-
-function exitApp() {
-  const tizen = (window as unknown as TizenWindow).tizen
-  try { tizen?.application?.getCurrentApplication().exit(); return } catch {}
-  history.back()
-}
-
 /** O episodio depois deste (pulando especiais), ou nada. */
 function nextEpisode(detail: MetaDetail, video: MetaVideo): MetaVideo | undefined {
   const sorted = detail.videos.filter((v) => v.season > 0).sort((a, b) => a.season - b.season || a.episode - b.episode)
@@ -114,7 +98,8 @@ function NavPanel({ children }: { children: ReactNode }) {
   return <div className="tv-nav-panel" ref={ref}>{children}</div>
 }
 
-export function TvApp() {
+export function TvApp({ onSwitchProfile }: { onSwitchProfile?: () => void }) {
+  const profile = currentProfile()
   const [section, setSection] = useState<Section>('home')
   const [visited, setVisited] = useState<Set<Section>>(() => new Set(['home']))
   const [layers, setLayers] = useState<Layer[]>([])
@@ -373,13 +358,21 @@ export function TvApp() {
                   <span className="tv-nav-label">{item.label}</span>
                 </button>
               ))}
+              {onSwitchProfile && profile ? (
+                <button type="button" data-focus className="tv-nav-item tv-nav-profile" onClick={onSwitchProfile}>
+                  <ProfileImage profile={profile} className="tv-nav-avatar" />
+                  <span className="tv-nav-label">{profile.name} · Trocar perfil</span>
+                </button>
+              ) : null}
             </div>
           </NavPanel>
         </nav>
         <main className="tv-main">
           {Array.from(visited).map((key) => (
             <div key={key} className="tv-section" ref={(el) => { sectionRefs.current[key] = el }} style={key === section ? undefined : { display: 'none' }}>
-              {key === 'home' ? <Browse rows={HOME_ROWS} personal active={key === section && baseOnTop} onOpen={open} onResume={resume} onPlay={playMeta} /> : null}
+              {key === 'home' ? <Browse rows={HOME_ROWS} personal active={key === section && baseOnTop} onOpen={open} onResume={resume} onPlay={playMeta}
+                onCategory={(category) => push({ kind: 'collection', title: category.label, rows: categoryRows(category) })}
+                onStudio={(studio) => push({ kind: 'collection', title: studio.name, rows: studioRows(studio) })} /> : null}
               {key === 'continue' ? <ContinueScreen active={key === section && baseOnTop} onResume={resume} /> : null}
               {key === 'movies' ? <Browse rows={MOVIE_ROWS} active={key === section && baseOnTop} onOpen={open} onPlay={playMeta} /> : null}
               {key === 'series' ? <Browse rows={SERIES_ROWS} active={key === section && baseOnTop} onOpen={open} onPlay={playMeta} /> : null}
@@ -400,6 +393,14 @@ export function TvApp() {
           return (
             <div key={key} className="tv-layer" data-layer-top={isTop ? true : undefined} style={hidden ? { display: 'none' } : undefined}>
               <Details item={layer.item} active={isTop} onPlay={play} onTrailer={(ytId) => push({ kind: 'trailer', ytId })} />
+            </div>
+          )
+        }
+        if (layer.kind === 'collection') {
+          return (
+            <div key={key} className="tv-layer tv-collection" data-layer-top={isTop ? true : undefined} style={hidden ? { display: 'none' } : undefined}>
+              <div className="tv-collection-title tv-glass">{layer.title}</div>
+              <Browse rows={layer.rows} active={isTop} onOpen={open} onPlay={playMeta} />
             </div>
           )
         }

@@ -1,10 +1,13 @@
 import './polyfills'
 import { createRoot } from 'react-dom/client'
 import './tv.css'
-import { TvApp } from './TvApp'
+import { TvRoot } from './Root'
 import { applyEffects, readTvSettings } from './settings'
 import { watchSlowness } from './fx'
+import { catalogViaServer } from '../catalog/tmdb'
 
+// As listas do catalogo vem do servidor de casa, que guarda uma copia.
+catalogViaServer()
 applyEffects(readTvSettings().effects)
 watchSlowness()
 
@@ -12,4 +15,4 @@ watchSlowness()
 // motivo e como voltar.
 window.addEventListener('error', (event) => console.error('tv error', event.message))
 
-createRoot(document.getElementById('tv-root')!).render(<TvApp />)
+createRoot(document.getElementById('tv-root')!).render(<TvRoot />)

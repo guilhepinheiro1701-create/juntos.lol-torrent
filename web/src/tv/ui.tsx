@@ -1,7 +1,9 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CatalogMeta } from '../catalog/tmdb'
 import { direct, loadImage, sized } from './art'
+import { categoryArt } from './data'
 import { cardData, hero } from './media'
+import type { Category, Studio } from './data'
 import { useFxTier } from './fx'
 import { useLiquidGlass } from './liquidGlass'
 
@@ -28,6 +30,10 @@ const PATHS: Record<string, string> = {
   restart: 'M12 4V1L8 5l4 4V6a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z',
   chevron: 'M8.6 5.4 10 4l8 8-8 8-1.4-1.4 6.6-6.6z',
   chevronLeft: 'M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z',
+  plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z',
+  edit: 'm4 17.2 10.6-10.6 2.8 2.8L6.8 20H4zM16 5.2l1.4-1.4a1 1 0 0 1 1.4 0l1.4 1.4a1 1 0 0 1 0 1.4L18.8 8z',
+  phone: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v13h10V5zm5 14.2a1 1 0 1 0 0 1.6 1 1 0 0 0 0-1.6z',
+  profile: 'M12 3a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 11c4.4 0 8 2 8 4.5V21H4v-2.5C4 16 7.6 14 12 14z',
 }
 
 export function Icon({ name, size = 32 }: { name: keyof typeof PATHS | string; size?: number }) {
@@ -37,6 +43,13 @@ export function Icon({ name, size = 32 }: { name: keyof typeof PATHS | string; s
     </svg>
   )
 }
+
+/**
+ * Dentro de uma fileira, quem decide quando as imagens sao pedidas e a
+ * fileira inteira (um alvo so por fileira, nao um por cartao: o observador
+ * recalculava ~150 alvos a cada quadro de animacao). Fora dela, cada imagem.
+ */
+const RowNear = createContext<boolean | null>(null)
 
 // Um observador so para todas as imagens: a imagem so e pedida quando chega
 // perto da tela (inclusive por transform, que o IntersectionObserver enxerga).
@@ -53,7 +66,7 @@ function watch(element: Element, show: () => void): () => void {
         observer?.unobserve(entry.target)
         reveal?.()
       }
-    }, { rootMargin: '400px 900px' })
+    }, { rootMargin: '1300px 900px' })
   }
   waiting.set(element, show)
   observer.observe(element)
@@ -62,14 +75,17 @@ function watch(element: Element, show: () => void): () => void {
 
 /** Imagem preguicosa que aparece suave quando carrega (e some sem quebrar quando falha). */
 export function Img({ src, className, alt = '', eager }: { src?: string; className?: string; alt?: string; eager?: boolean }) {
-  const [near, setNear] = useState(Boolean(eager))
+  const rowNear = useContext(RowNear)
+  const [selfNear, setNear] = useState(Boolean(eager))
+  const near = Boolean(eager) || (rowNear ?? selfNear)
+  const inRow = rowNear !== null
   const [loaded, setLoaded] = useState<string | null>(null)
   const [broken, setBroken] = useState<string | null>(null)
   const holder = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (near || !holder.current) return
+    if (near || inRow || !holder.current) return
     return watch(holder.current, () => setNear(true))
-  }, [near])
+  }, [near, inRow])
   const check = useCallback((img: HTMLImageElement | null) => {
     if (img && img.complete && img.naturalWidth > 0) setLoaded(img.getAttribute('src'))
   }, [])
@@ -120,6 +136,45 @@ export const PosterCard = memo(function PosterCard({ meta, onSelect, onFocusMeta
   )
 })
 
+/**
+ * Cartao de categoria: a arte de um titulo daquele genero, tingida com a cor
+ * da categoria, e o nome grande. A arte vem do servidor (so as primeiras de
+ * cada genero) e aparece quando a fileira chega perto.
+ */
+export const CategoryCard = memo(function CategoryCard({ category, onSelect }: { category: Category; onSelect: (category: Category) => void }) {
+  const near = useContext(RowNear)
+  const [art, setArt] = useState<string | undefined>()
+  useEffect(() => {
+    if (near === false) return
+    let live = true
+    void categoryArt(category).then((found) => { if (live && found[0]) setArt(sized(found[0].background, 'w780')) })
+    return () => { live = false }
+  }, [category, near])
+  const [from, to] = category.colors
+  return (
+    <button type="button" className="tv-card tv-category" data-focus aria-label={category.label} onClick={() => onSelect(category)}
+      style={{ backgroundImage: `linear-gradient(135deg, ${from}, ${to})` }}>
+      {art ? <Img src={art} className="tv-category-art" eager /> : null}
+      <span className="tv-category-tint" style={{ backgroundImage: `linear-gradient(28deg, ${from} 0%, ${from}cc 30%, ${to}00 72%)` }} />
+      <span className="tv-category-label">{category.label}</span>
+    </button>
+  )
+})
+
+/** Cartao de produtora: o logotipo em branco sobre vidro escuro (o nome, se o logo nao vier). */
+export const StudioCard = memo(function StudioCard({ studio, onSelect }: { studio: Studio; onSelect: (studio: Studio) => void }) {
+  const near = useContext(RowNear)
+  const [broken, setBroken] = useState(false)
+  const showLogo = studio.logo && !broken && near !== false
+  return (
+    <button type="button" className="tv-card tv-studio" data-focus aria-label={studio.name} onClick={() => onSelect(studio)}>
+      {showLogo
+        ? <img className={`tv-studio-logo is-${studio.id}`} src={studio.logo} alt="" decoding="async" onError={() => setBroken(true)} />
+        : <span className={`tv-studio-name tv-studio-${studio.id}`}>{studio.name}</span>}
+    </button>
+  )
+})
+
 export const Top10Card = memo(function Top10Card({ meta, rank, onSelect, onFocusMeta }: CardProps & { rank: number }) {
   return (
     <button type="button" className="tv-card tv-top10" data-focus {...cardData(meta)} aria-label={`${rank}. ${meta.name}`} onClick={() => onSelect(meta)} onFocus={() => (onFocusMeta ?? hero.set)(meta)}>
@@ -130,11 +185,19 @@ export const Top10Card = memo(function Top10Card({ meta, rank, onSelect, onFocus
 })
 
 export function Row({ title, children, first, scrollAt }: { title: string; children: ReactNode; first?: boolean; scrollAt?: number }) {
+  const ref = useRef<HTMLElement>(null)
+  // As capas sao pedidas com a fileira ainda a umas tres fileiras de distancia:
+  // quando a pessoa chega nela, ja estao la.
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    if (near || !ref.current) return
+    return watch(ref.current, () => setNear(true))
+  }, [near])
   return (
-    <section className={`tv-row${first ? ' is-first' : ''}`} data-row data-scroll-at={scrollAt}>
+    <section ref={ref} className={`tv-row${first ? ' is-first' : ''}`} data-row data-scroll-at={scrollAt}>
       <h2 className="tv-row-title">{title}</h2>
       <div className="tv-row-clip">
-        <div className="tv-row-track" data-track="0">{children}</div>
+        <div className="tv-row-track" data-track="0"><RowNear.Provider value={near}>{children}</RowNear.Provider></div>
       </div>
     </section>
   )

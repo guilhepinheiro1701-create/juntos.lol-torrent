@@ -1,5 +1,6 @@
 import type { TitlePick } from './catalog/MetaDetails'
 import type { MetaType } from './catalog/tmdb'
+import { scopedKey } from './profileScope'
 
 /**
  * O que a pessoa assistiu por ultimo, e onde parou.
@@ -41,7 +42,7 @@ export function recentKey(type: MetaType, id: string): string {
 
 export function readRecents(): RecentEntry[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')
+    const value: unknown = JSON.parse(localStorage.getItem(scopedKey(KEY)) ?? '[]')
     if (!Array.isArray(value)) return []
     return value.filter((entry): entry is RecentEntry => (
       typeof entry === 'object' && entry !== null &&
@@ -57,13 +58,13 @@ export function readRecents(): RecentEntry[] {
 
 function write(entries: RecentEntry[]): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(entries.slice(0, LIMIT)))
+    localStorage.setItem(scopedKey(KEY), JSON.stringify(entries.slice(0, LIMIT)))
   } catch {}
   try { window.dispatchEvent(new Event(EVENT)) } catch {}
 }
 
 export function subscribeRecents(listener: () => void): () => void {
-  const onStorage = (event: StorageEvent) => { if (event.key === KEY) listener() }
+  const onStorage = (event: StorageEvent) => { if (event.key === scopedKey(KEY)) listener() }
   window.addEventListener(EVENT, listener)
   window.addEventListener('storage', onStorage)
   return () => {
