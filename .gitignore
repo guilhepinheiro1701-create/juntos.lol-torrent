@@ -48,3 +48,8 @@ dump.rdb
 # Versao instalada sem git (escrita pelo instalar/atualizar)
 /.versao
 tv-samsung/saida/
+
+# Capturas de referência (copyright de terceiros): só locais, nunca no repositório
+docs/referencias-appletv/*
+!docs/referencias-appletv/FONTES.md
+docs/comparacao-tv/

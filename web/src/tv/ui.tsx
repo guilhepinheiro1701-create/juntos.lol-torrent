@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from '
 import type { CatalogMeta } from '../catalog/tmdb'
 import { direct, loadImage, sized } from './art'
 import { cardData, hero } from './media'
+import { useFxTier } from './fx'
+import { useLiquidGlass } from './liquidGlass'
 
 const PATHS: Record<string, string> = {
   home: 'M12 3 2 11h3v9h5v-6h4v6h5v-9h3z',
@@ -24,6 +26,8 @@ const PATHS: Record<string, string> = {
   subs: 'M3 4h18v16H3zm2 2v12h14V6zm2 7h4v2H7zm6 0h4v2h-4zm-6-3h10v2H7z',
   next: 'M6 5v14l9-7zm10 0h2v14h-2z',
   restart: 'M12 4V1L8 5l4 4V6a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z',
+  chevron: 'M8.6 5.4 10 4l8 8-8 8-1.4-1.4 6.6-6.6z',
+  chevronLeft: 'M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z',
 }
 
 export function Icon({ name, size = 32 }: { name: keyof typeof PATHS | string; size?: number }) {
@@ -125,9 +129,9 @@ export const Top10Card = memo(function Top10Card({ meta, rank, onSelect, onFocus
   )
 })
 
-export function Row({ title, children, first }: { title: string; children: ReactNode; first?: boolean }) {
+export function Row({ title, children, first, scrollAt }: { title: string; children: ReactNode; first?: boolean; scrollAt?: number }) {
   return (
-    <section className={`tv-row${first ? ' is-first' : ''}`} data-row>
+    <section className={`tv-row${first ? ' is-first' : ''}`} data-row data-scroll-at={scrollAt}>
       <h2 className="tv-row-title">{title}</h2>
       <div className="tv-row-clip">
         <div className="tv-row-track" data-track="0">{children}</div>
@@ -138,4 +142,18 @@ export function Row({ title, children, first }: { title: string; children: React
 
 export function Spinner() {
   return <div className="tv-spinner" />
+}
+
+/**
+ * Botao redondo de vidro (Detalhes, Minha lista, proximo destaque). No nivel
+ * "vidro" ele refrata o que esta atras; nos outros, fosco ou pre-renderizado.
+ */
+export function GlassRound({ icon, tip, on, autofocus, onClick }: { icon: string; tip: string; on?: boolean; autofocus?: boolean; onClick: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  useLiquidGlass(ref, 39, useFxTier() === 'glass')
+  return (
+    <button ref={ref} type="button" className={`tv-btn tv-btn-round tv-glass${on ? ' is-on' : ''}`} data-focus data-autofocus={autofocus ? true : undefined} aria-label={tip} onClick={onClick}>
+      <Icon name={icon} size={36} /><span className="tv-btn-tip">{tip}</span>
+    </button>
+  )
 }

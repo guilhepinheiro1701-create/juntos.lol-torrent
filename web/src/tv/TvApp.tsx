@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CatalogMeta, MetaDetail, MetaVideo } from '../catalog/tmdb'
 import { translate } from '../i18n/useT'
 import { isTorrentError, torrentErrorKey } from '../torrentErrors'
@@ -12,6 +12,9 @@ import { SettingsScreen } from './SettingsScreen'
 import { NoSourcesError, episodeName, prefetchSources, startTitle, type StartStage } from './start'
 import { meta as loadMeta } from './data'
 import { episodeLabel, isFinished, recentFor, type RecentEntry } from '../recents'
+import { useFxTier } from './fx'
+import { useFrost } from './frost'
+import { useLiquidGlass } from './liquidGlass'
 import type { TitlePick } from '../catalog/MetaDetails'
 import { watchServer } from '../serverWatch'
 import { TvPlayer } from './TvPlayer'
@@ -93,6 +96,22 @@ function errorMessage(error: unknown): string {
   if (error instanceof NoSourcesError) return 'Nenhuma fonte disponível para este título agora. Tente outro título ou mais tarde.'
   if (isTorrentError(error)) return translate('pt-BR', torrentErrorKey(error))
   return 'Não foi possível abrir este título. Confira se o servidor do juntos está ligado e tente de novo.'
+}
+
+/** Onde o painel fica na tela (px): o vidro pre-renderizado se alinha por aqui. */
+const PANEL_LEFT = 24
+const PANEL_TOP = 24
+
+/**
+ * O menu lateral: um painel de vidro flutuante. Ele desliza com o vidro
+ * pre-renderizado (barato); o vidro de verdade so entra com ele parado (CSS).
+ */
+function NavPanel({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const tier = useFxTier()
+  useFrost(ref, true, PANEL_LEFT, PANEL_TOP)
+  useLiquidGlass(ref, 40, tier === 'glass', 14)
+  return <div className="tv-nav-panel" ref={ref}>{children}</div>
 }
 
 export function TvApp() {
@@ -229,6 +248,27 @@ export function TvApp() {
   const popRef = useRef(pop)
   popRef.current = pop
 
+  /**
+   * "Assistir" no destaque do inicio: toca direto, sem a pagina do titulo. O
+   * que ja foi comecado continua de onde parou; serie sem historico comeca no
+   * primeiro episodio.
+   */
+  const playMeta = useCallback((item: CatalogMeta) => {
+    const entry = recentFor(item.type, [item.id])
+    if (entry) { resume(entry); return }
+    const abort = new AbortController()
+    setStarting({ title: item.name, backdrop: backdropOf(item), stage: 'search', abort })
+    void loadMeta(item.type, item.id).then((detail) => {
+      if (abort.signal.aborted) return
+      setStarting(null)
+      const first = detail?.type === 'series'
+        ? detail.videos.filter((v) => v.season > 0).sort((a, b) => a.season - b.season || a.episode - b.episode)[0]
+        : undefined
+      if (!detail || (detail.type === 'series' && !first)) { push({ kind: 'details', item }); return }
+      playRef.current(detail, first, 0)
+    })
+  }, [push, resume])
+
   const goSection = useCallback((next: Section) => {
     setSection(next)
     setVisited((seen) => (seen.has(next) ? seen : new Set([...seen, next])))
@@ -248,6 +288,7 @@ export function TvApp() {
     }
   }, [section])
 
+  const current = NAV.find((item) => item.key === section) ?? NAV[1]
   const top = layers[layers.length - 1]
   const playerOn = top?.kind === 'player'
 
@@ -261,6 +302,14 @@ export function TvApp() {
         if (confirmExit) { setConfirmExit(false); return }
         if (layers.length > 0) { pop(); return }
         const inNav = navRef.current?.contains(document.activeElement)
+        // Como no controle da Apple: longe do topo, Voltar sobe para o topo
+        // da tela; no topo, abre o menu; no menu, volta ao inicio e sai.
+        const root = sectionRefs.current[section]
+        const inner = root?.querySelector<HTMLElement>('.tv-scroll-inner')
+        if (!inNav && root && inner && root.contains(document.activeElement) && /,\s*-[1-9]/.test(inner.style.transform)) {
+          focusFirst(root)
+          return
+        }
         if (!inNav) {
           rememberContent(document.activeElement as HTMLElement | null)
           const current = navRef.current?.querySelector<HTMLElement>('.tv-nav-item.is-on')
@@ -309,31 +358,38 @@ export function TvApp() {
     <div className="tv-app">
       <div className={`tv-base${layers.length > 0 ? ' is-covered' : ''}`} data-layer-top={baseOnTop ? true : undefined}>
         <nav className="tv-nav" ref={navRef} data-nav>
-          <div className="tv-nav-brand"><span className="tv-nav-mark">j</span><span className="tv-nav-word">juntos</span></div>
-          <div className="tv-nav-items">
-            {NAV.map((item) => (
-              <button key={item.key} type="button" data-focus className={`tv-nav-item${section === item.key ? ' is-on' : ''}`} data-nav-current={section === item.key ? true : undefined}
-                onClick={() => goSection(item.key)}>
-                <Icon name={item.icon} size={36} />
-                <span className="tv-nav-label">{item.label}</span>
-              </button>
-            ))}
+          <div className="tv-nav-pill tv-glass" aria-hidden="true">
+            <Icon name="chevronLeft" size={26} />
+            <span className="tv-nav-pill-icon"><Icon name={current.icon} size={30} /></span>
+            <span>{current.label}</span>
           </div>
+          <NavPanel>
+            <div className="tv-nav-head"><span className="tv-nav-brand">juntos</span><Clock className="tv-nav-clock" /></div>
+            <div className="tv-nav-items">
+              {NAV.map((item) => (
+                <button key={item.key} type="button" data-focus className={`tv-nav-item${section === item.key ? ' is-on' : ''}`} data-nav-current={section === item.key ? true : undefined}
+                  onClick={() => goSection(item.key)}>
+                  <Icon name={item.icon} size={34} />
+                  <span className="tv-nav-label">{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </NavPanel>
         </nav>
         <main className="tv-main">
           {Array.from(visited).map((key) => (
             <div key={key} className="tv-section" ref={(el) => { sectionRefs.current[key] = el }} style={key === section ? undefined : { display: 'none' }}>
-              {key === 'home' ? <Browse rows={HOME_ROWS} personal active={key === section && baseOnTop} onOpen={open} onResume={resume} /> : null}
+              {key === 'home' ? <Browse rows={HOME_ROWS} personal active={key === section && baseOnTop} onOpen={open} onResume={resume} onPlay={playMeta} /> : null}
               {key === 'continue' ? <ContinueScreen active={key === section && baseOnTop} onResume={resume} /> : null}
-              {key === 'movies' ? <Browse rows={MOVIE_ROWS} active={key === section && baseOnTop} onOpen={open} /> : null}
-              {key === 'series' ? <Browse rows={SERIES_ROWS} active={key === section && baseOnTop} onOpen={open} /> : null}
+              {key === 'movies' ? <Browse rows={MOVIE_ROWS} active={key === section && baseOnTop} onOpen={open} onPlay={playMeta} /> : null}
+              {key === 'series' ? <Browse rows={SERIES_ROWS} active={key === section && baseOnTop} onOpen={open} onPlay={playMeta} /> : null}
               {key === 'search' ? <Search active={key === section && baseOnTop} onOpen={open} /> : null}
               {key === 'list' ? <MyListScreen active={key === section && baseOnTop} onOpen={open} /> : null}
               {key === 'settings' ? <SettingsScreen active={key === section && baseOnTop} /> : null}
             </div>
           ))}
         </main>
-        <Clock />
+        <Clock className="tv-clock tv-glass" />
       </div>
 
       {layers.map((layer, index) => {

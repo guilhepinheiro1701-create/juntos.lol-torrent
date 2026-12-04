@@ -11,7 +11,8 @@
  *   streaming) ou no mais perto na horizontal.
  * - `data-track` (a faixa da fileira) desliza para o item ficar a esquerda.
  * - `data-scroll` (a pagina) desliza o primeiro filho para a fileira ficar a
- *   `data-scroll` px do topo; `data-scroll-top` dentro dela fixa no topo.
+ *   `data-scroll` px do topo (ou `data-scroll-at` da fileira); `data-scroll-top`
+ *   dentro dela fixa no topo.
  * - O menu lateral (`data-nav`) so se entra pela esquerda.
  */
 export type Direction = 'up' | 'down' | 'left' | 'right'
@@ -77,8 +78,10 @@ function bringIntoView(element: HTMLElement) {
   const page = element.closest<HTMLElement>('[data-scroll]')
   const inner = page?.firstElementChild as HTMLElement | null
   if (page && inner) {
-    const anchor = Number(page.dataset.scroll) || 0
     const row = element.closest<HTMLElement>('[data-row]') ?? element
+    // Uma fileira pode pedir outra altura (`data-scroll-at`): a primeira do
+    // inicio fica mais baixa, com o destaque ainda a vista em cima.
+    const anchor = Number(row.dataset.scrollAt ?? page.dataset.scroll) || 0
     const target = element.closest('[data-scroll-top]') ? 0 : Math.max(0, offsetWithin(row, inner) - anchor)
     inner.style.transform = `translate3d(0,${-target}px,0)`
   }

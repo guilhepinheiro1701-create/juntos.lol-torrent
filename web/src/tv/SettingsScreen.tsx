@@ -2,13 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import type { LanguageChoice, QualityChoice } from '../catalog/autoPick'
 import { focusFirst } from './focus'
 import { readTvSettings, writeTvSettings, type TvSettings } from './settings'
+import { forgetMeasure, fxReason, useFxTier, type FxChoice, type FxTier } from './fx'
 
 const QUALITIES: Array<[QualityChoice, string]> = [['auto', 'Automática'], ['2160p', '4K'], ['1080p', 'Full HD'], ['720p', 'HD']]
+const EFFECTS: Array<[FxChoice, string]> = [['auto', 'Automático'], ['full', 'Completos'], ['lite', 'Leves']]
+const TIER_LABEL: Record<FxTier, string> = { glass: 'vidro líquido', frost: 'vidro fosco', lite: 'leves' }
 const LANGUAGES: Array<[LanguageChoice, string]> = [['dubbed', 'Dublado'], ['original', 'Original (legendado)'], ['auto', 'Tanto faz']]
 
 export function SettingsScreen({ active }: { active: boolean }) {
   const [settings, setSettings] = useState<TvSettings>(readTvSettings)
   const rootRef = useRef<HTMLDivElement>(null)
+  const tier = useFxTier()
+  const reason = fxReason()
   useEffect(() => {
     if (active && rootRef.current && !rootRef.current.contains(document.activeElement)) focusFirst(rootRef.current)
   }, [active])
@@ -49,10 +54,12 @@ export function SettingsScreen({ active }: { active: boolean }) {
         </section>
         <section className="tv-setting">
           <h2>Efeitos visuais</h2>
-          <p>Brilhos, vidro e fundo ambiente. Se a navegação ficar lenta na sua TV, use o modo leve.</p>
+          <p>Vidro, brilhos e fundo ambiente. No automático, a TV é medida e usa o máximo que aguenta sem engasgar. Agora: <b>{TIER_LABEL[tier]}</b>{reason ? ` (${reason})` : ''}.</p>
           <div className="tv-setting-options" data-row>
-            <button type="button" data-focus className={`tv-chip${settings.effects === 'full' ? ' is-on' : ''}`} onClick={() => change({ effects: 'full' })}>Completos</button>
-            <button type="button" data-focus className={`tv-chip${settings.effects === 'lite' ? ' is-on' : ''}`} onClick={() => change({ effects: 'lite' })}>Leves</button>
+            {EFFECTS.map(([value, label]) => (
+              <button key={value} type="button" data-focus className={`tv-chip${settings.effects === value ? ' is-on' : ''}`}
+                onClick={() => { if (value === 'auto') forgetMeasure(); change({ effects: value, effectsChosen: value !== 'auto' }) }}>{label}</button>
+            ))}
           </div>
         </section>
         <section className="tv-setting">

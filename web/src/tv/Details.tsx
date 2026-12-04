@@ -9,7 +9,7 @@ import { meta as loadMeta } from './data'
 import { focusElement, focusFirst } from './focus'
 import { Backdrop } from './Backdrop'
 import { readBrief } from './saved'
-import { Icon, Img, Row, Spinner, TitleArt } from './ui'
+import { GlassRound, Icon, Img, Row, Spinner, TitleArt } from './ui'
 import { Ambient } from './Ambient'
 import { sized } from './art'
 import { ambientOf, backdropOf, remainingLabel } from './media'
@@ -142,19 +142,13 @@ export function Details({ item, active, onPlay, onTrailer }: DetailsProps) {
                   <Icon name="play" size={34} /><span>{resumable ? (detail.type === 'series' ? playLabel : 'Do início') : playLabel}</span>
                 </button>
                 {detail.trailers.length > 0 ? (
-                  <button type="button" className="tv-btn" data-focus onClick={() => onTrailer(detail.trailers[0].ytId)}>
+                  <button type="button" className="tv-btn tv-glass" data-focus onClick={() => onTrailer(detail.trailers[0].ytId)}>
                     <Icon name="trailer" size={34} /><span>Trailer</span>
                   </button>
                 ) : null}
-                {resumable ? (
-                  <button type="button" className="tv-btn tv-btn-round" data-focus aria-label="Tirar de Continuar assistindo" onClick={() => forgetRecent(resumable.key)}>
-                    <Icon name="del" size={34} /><span className="tv-btn-tip">Tirar de Continuar</span>
-                  </button>
-                ) : null}
-                <button type="button" className={`tv-btn tv-btn-round${saved ? ' is-on' : ''}`} data-focus aria-label="Minha lista"
-                  onClick={() => toggleList({ ...item, background: detail.background || item.background, poster: detail.poster || item.poster })}>
-                  <Icon name={saved ? 'check' : 'list'} size={36} /><span className="tv-btn-tip">{saved ? 'Na minha lista' : 'Minha lista'}</span>
-                </button>
+                {resumable ? <GlassRound icon="del" tip="Tirar de Continuar" onClick={() => forgetRecent(resumable.key)} /> : null}
+                <GlassRound icon={saved ? 'check' : 'list'} tip={saved ? 'Na minha lista' : 'Minha lista'} on={saved}
+                  onClick={() => toggleList({ ...item, background: detail.background || item.background, poster: detail.poster || item.poster })} />
               </div>
               {detail.description ? <p className="tv-details-text">{detail.description}</p> : null}
               {detail.cast.length ? <p className="tv-details-cast"><b>Elenco:</b> {detail.cast.slice(0, 5).join(', ')}</p> : null}

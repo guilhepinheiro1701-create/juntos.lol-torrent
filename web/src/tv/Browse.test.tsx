@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CatalogMeta } from '../catalog/tmdb'
 import { Browse } from './Browse'
@@ -41,5 +41,18 @@ describe('Browse', () => {
       expect(container.querySelectorAll('.tv-hero-info')).toHaveLength(1)
     }
     expect(errors).not.toHaveBeenCalled()
+  })
+
+  // Menos cliques: Assistir no destaque toca o titulo sem abrir a pagina dele.
+  it('plays the title on top straight from the hero, and the arrow moves to the next one', () => {
+    writeRow('movie', undefined, [1, 2, 3].map(film))
+    const played: string[] = []
+    render(<Browse rows={ROWS} active onOpen={() => undefined} onPlay={(meta) => played.push(meta.name)} />)
+    act(() => { hero.set(film(1)); vi.advanceTimersByTime(400) })
+    fireEvent.click(screen.getByRole('button', { name: /Assistir/ }))
+    expect(played).toEqual(['Filme 1'])
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo destaque' }))
+    act(() => { vi.advanceTimersByTime(400) })
+    expect(screen.getByRole('heading', { name: 'Filme 2' })).toBeInTheDocument()
   })
 })

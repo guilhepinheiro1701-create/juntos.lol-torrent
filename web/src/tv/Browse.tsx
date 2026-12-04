@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CatalogMeta } from '../catalog/tmdb'
-import { listEntryToMeta, useMyList } from '../myList'
-import { isFinished, type RecentEntry } from '../recents'
+import { listEntryToMeta, toggleList, useInList, useMyList } from '../myList'
+import { isFinished, recentFor, subscribeRecents, type RecentEntry } from '../recents'
 import { Ambient } from './Ambient'
 import { ContinueCard } from './Continue'
 import { catalog, meta as loadMeta, savedCatalog, type RowDef } from './data'
 import { focusFirst } from './focus'
-import { PosterCard, Row, TitleArt, Top10Card } from './ui'
+import { GlassRound, Icon, PosterCard, Row, TitleArt, Top10Card } from './ui'
 import { loadImage } from './art'
 import { Backdrop } from './Backdrop'
-import { ambientOf, backdropOf, entryMeta, hero } from './media'
+import { ambientOf, backdropOf, entryMeta, hero, remainingLabel } from './media'
 import { readBrief, type Brief } from './saved'
 import { splitRecents, useRecents } from './recentList'
 
 export interface BrowseProps {
   rows: RowDef[]
+  /** Assistir direto do destaque (sem a pagina do titulo). */
+  onPlay?: (meta: CatalogMeta) => void
   /** So o inicio mostra Continuar e Minha lista. */
   personal?: boolean
   active: boolean
@@ -28,6 +30,10 @@ type RowState = { status: 'loading' } | { status: 'ready'; metas: CatalogMeta[] 
 const SETTLE_MS = 260
 /** E antes de adiantar o que vem depois, com a tela ja quieta. */
 const AHEAD_MS = 500
+/** Altura (px do topo) da primeira fileira em foco: o destaque fica a vista em cima. */
+const FIRST_AT = 600
+/** E das outras: o destaque ja saiu da tela. */
+const DEEP_AT = 140
 
 /** Deixa prontas as artes dos cartoes ao lado e das fileiras vizinhas. */
 function warmAround() {
@@ -50,8 +56,8 @@ function tintCard(title: string, color: string | null) {
   else card.style.removeProperty('--glow')
 }
 
-/** O destaque do topo: acompanha o cartao focado, com os detalhes buscados depois de uma pausa. */
-function Hero({ active }: { active: boolean }) {
+/** O titulo do destaque: segue o cartao focado, trocando so depois de uma pausa. */
+function useHeroShown(active: boolean): { shown: CatalogMeta | null; known: Brief | null } {
   const [detail, setDetail] = useState<{ of: CatalogMeta; brief: Brief } | null>(null)
   const [shown, setShown] = useState<CatalogMeta | null>(hero.get)
   // Espera a pessoa parar num cartao: passar rapido nao troca a imagem grande.
@@ -79,30 +85,81 @@ function Hero({ active }: { active: boolean }) {
     }, AHEAD_MS)
     return () => { live = false; window.clearTimeout(timer) }
   }, [shown, active])
+  const known = shown ? (detail?.of === shown ? detail.brief : readBrief(shown.type, shown.id)) : null
+  return { shown, known }
+}
+
+/** A arte do destaque, na tela inteira, atras de tudo (nao rola com a pagina). */
+function HeroBackdrop({ shown, known }: { shown: CatalogMeta | null; known: Brief | null }) {
   if (!shown) return <div className="tv-hero" />
-  const known = detail?.of === shown ? detail.brief : readBrief(shown.type, shown.id)
   // Com fundo no catalogo, ele fica: trocar por outro do mesmo titulo so pisca.
   const art = backdropOf({ background: shown.background || known?.background, poster: shown.poster })
-  const year = (known?.releaseInfo || shown.releaseInfo || '').slice(0, 4)
-  const facts = [
-    known?.imdbRating ? `★ ${known.imdbRating}` : '',
-    year,
-    shown.type === 'series' ? 'Série' : 'Filme',
-    known?.runtime,
-    known?.genres.slice(0, 3).join(', '),
-  ].filter(Boolean)
-  const text = known?.description || shown.description || ''
   const title = `${shown.type}:${shown.id}`
   return (
     <div className="tv-hero">
-      <Ambient key={`luz ${title}`} src={ambientOf(shown)} onTint={(color) => tintCard(title, color)} />
+      <Ambient key={`luz ${title}`} src={ambientOf(shown)} onTint={(color) => tintCard(title, color)} frost />
       <Backdrop src={art} className="tv-hero-art" />
       <div className="tv-hero-shade" />
+      <div className="tv-hero-dim" />
+    </div>
+  )
+}
+
+interface HeroInfoProps {
+  shown: CatalogMeta | null
+  known: Brief | null
+  featured: CatalogMeta[]
+  onOpen: (meta: CatalogMeta) => void
+  onPlay?: (meta: CatalogMeta) => void
+}
+
+/**
+ * O texto e os botoes do destaque, dentro da pagina (sobem com ela). Assistir
+ * toca direto, sem passar pela pagina do titulo; a seta passa para o proximo
+ * destaque, como num carrossel.
+ */
+function HeroInfo({ shown, known, featured, onOpen, onPlay }: HeroInfoProps) {
+  const saved = useInList(shown?.type ?? 'movie', shown?.id ?? '')
+  const [, bump] = useState(0)
+  useEffect(() => subscribeRecents(() => bump((n) => n + 1)), [])
+  if (!shown) return <div className="tv-hero-slot" data-scroll-top />
+  const year = (known?.releaseInfo || shown.releaseInfo || '').slice(0, 4)
+  const facts = [
+    shown.type === 'series' ? 'Série' : 'Filme',
+    known?.genres.slice(0, 2).join(' · '),
+    year,
+    known?.runtime,
+    known?.imdbRating ? `★ ${known.imdbRating}` : '',
+  ].filter(Boolean)
+  const text = known?.description || shown.description || ''
+  const title = `${shown.type}:${shown.id}`
+  const recent = recentFor(shown.type, [shown.id])
+  const resumable = recent && !isFinished(recent) && recent.positionMs > 30_000 ? recent : null
+  const at = featured.findIndex((meta) => meta.id === shown.id && meta.type === shown.type)
+  const nextFeatured = featured.length > 1 ? featured[(at + 1) % featured.length] : null
+  return (
+    <div className="tv-hero-slot" data-scroll-top>
       <div className="tv-hero-info" key={title}>
         <TitleArt logo={known?.logo} name={shown.name} className="is-hero" />
         <div className="tv-facts">{facts.map((fact, i) => <span key={i}>{fact}</span>)}</div>
         {text ? <p className="tv-hero-text">{text}</p> : null}
       </div>
+      <div className="tv-actions tv-hero-actions" data-row>
+        {onPlay ? (
+          <button type="button" className="tv-btn is-primary" data-focus data-autofocus onClick={() => onPlay(shown)}>
+            <Icon name="play" size={34} />
+            <span>{resumable ? 'Continuar' : 'Assistir'}{resumable ? <small>{remainingLabel(resumable)}</small> : null}</span>
+          </button>
+        ) : null}
+        <GlassRound icon="info" tip="Detalhes" autofocus={!onPlay} onClick={() => onOpen(shown)} />
+        <GlassRound icon={saved ? 'check' : 'list'} tip={saved ? 'Na minha lista' : 'Minha lista'} on={saved} onClick={() => toggleList(shown)} />
+        {nextFeatured ? <GlassRound icon="chevron" tip="Próximo destaque" onClick={() => hero.set(nextFeatured)} /> : null}
+      </div>
+      {featured.length > 1 ? (
+        <div className="tv-hero-dots" aria-hidden="true">
+          {featured.map((meta, i) => <span key={meta.id} className={i === at ? 'is-on' : undefined} />)}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -112,7 +169,7 @@ function slice(row: RowDef, metas: CatalogMeta[]): CatalogMeta[] {
   return row.top10 ? metas.slice(0, 10) : metas.slice(row.skip ?? 0, (row.skip ?? 0) + 24)
 }
 
-export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps) {
+export function Browse({ rows, personal, active, onOpen, onResume, onPlay }: BrowseProps) {
   // As fileiras guardadas aparecem no primeiro quadro.
   const [states, setStates] = useState<Record<string, RowState>>(() => {
     const first: Record<string, RowState> = {}
@@ -125,6 +182,7 @@ export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps
   const list = useMyList()
   const recents = useRecents(active)
   const rootRef = useRef<HTMLDivElement>(null)
+  const { shown, known } = useHeroShown(active)
   const focusedOnce = useRef(false)
   const touched = useRef(false)
 
@@ -182,6 +240,23 @@ export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps
     return () => window.clearTimeout(timer)
   }, [active, topReady])
 
+  // O carrossel do destaque: os primeiros da primeira fileira do catalogo.
+  const featured = firstReady?.status === 'ready' ? firstReady.metas.slice(0, 6) : []
+
+  // Longe do topo, a arte escurece (o texto do destaque ja saiu da tela).
+  // Direto na classe: um estado aqui redesenharia todas as fileiras.
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    const onFocus = (event: FocusEvent) => {
+      const row = (event.target as HTMLElement | null)?.closest('[data-row]')
+      const rows = Array.from(root.querySelectorAll('.tv-scroll-inner > [data-row], .tv-scroll-inner > .tv-hero-slot [data-row]'))
+      root.classList.toggle('is-deep', row ? rows.indexOf(row) > 1 : false)
+    }
+    root.addEventListener('focusin', onFocus)
+    return () => root.removeEventListener('focusin', onFocus)
+  }, [])
+
   // Progresso por titulo, para a barrinha nos cartazes de quem esta no meio.
   const progressOf = new Map<string, number>()
   for (const entry of recents) {
@@ -191,11 +266,12 @@ export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps
 
   return (
     <div className="tv-browse" ref={rootRef}>
-      <Hero active={active} />
-      <div className="tv-rows" data-scroll="0">
+      <HeroBackdrop shown={shown} known={known} />
+      <div className="tv-rows" data-scroll={DEEP_AT}>
         <div className="tv-scroll-inner">
+        <HeroInfo shown={shown} known={known} featured={featured} onOpen={onOpen} onPlay={onPlay} />
         {continuing.length > 0 ? (
-          <Row title="Continuar assistindo" first={index++ === 0}>
+          <Row title="Continuar assistindo" first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
             {continuing.map((entry) => {
               const asMeta = entryMeta(entry)
               return <ContinueCard key={entry.key} entry={entry} onSelect={() => (onResume ? onResume(entry) : onOpen(asMeta))} onFocusMeta={() => hero.set(asMeta)} />
@@ -203,7 +279,7 @@ export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps
           </Row>
         ) : null}
         {personal && list.length > 0 ? (
-          <Row title="Minha lista" first={index++ === 0}>
+          <Row title="Minha lista" first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
             {list.slice(0, 30).map((entry) => {
               const asMeta = listEntryToMeta(entry)
               return <PosterCard key={`${entry.type}:${entry.id}`} meta={asMeta} onSelect={onOpen} />
@@ -215,14 +291,14 @@ export function Browse({ rows, personal, active, onOpen, onResume }: BrowseProps
           if (state?.status === 'error') return null
           if (!state || state.status === 'loading') {
             return (
-              <Row key={row.key} title={row.title} first={index++ === 0}>
+              <Row key={row.key} title={row.title} first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
                 {Array.from({ length: 8 }, (_, i) => <div key={i} className={row.top10 ? 'tv-top10 tv-skeleton' : 'tv-poster tv-skeleton'} />)}
               </Row>
             )
           }
           if (state.metas.length === 0) return null
           return (
-            <Row key={row.key} title={row.title} first={index++ === 0}>
+            <Row key={row.key} title={row.title} first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
               {state.metas.map((meta, i) => (row.top10
                 ? <Top10Card key={meta.id} meta={meta} rank={i + 1} onSelect={onOpen} />
                 : <PosterCard key={meta.id} meta={meta} onSelect={onOpen} progress={progressOf.get(`${meta.type}:${meta.id}`)} />))}

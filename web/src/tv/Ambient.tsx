@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { loadImage, tintOfImage } from './art'
 import { coverCrop } from './media'
+import { frostFrom } from './frost'
 
 /** A area da luz ambiente na tela (120% de 1920x1080) e o desfoque nela. */
 const SCREEN_W = 2304
@@ -17,7 +18,7 @@ const H = 108
  * o desfoque da tela inteira: era a maior parte do trabalho de desenho da
  * navegacao (com as outras mudancas junto, caiu de 3 a 8 vezes).
  */
-export function Ambient({ src, onTint }: { src?: string; onTint?: (color: string | null) => void }) {
+export function Ambient({ src, onTint, frost }: { src?: string; onTint?: (color: string | null) => void; frost?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [drawn, setDrawn] = useState(false)
   const onTintRef = useRef(onTint)
@@ -36,9 +37,11 @@ export function Ambient({ src, onTint }: { src?: string; onTint?: (color: string
       context.drawImage(image, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H)
       setDrawn(true)
       onTintRef.current?.(tintOfImage(image))
+      // O vidro pre-renderizado do menu e dos botoes (frost.ts) sai da mesma arte.
+      if (frost) frostFrom(image)
     })
     return () => { live = false }
-  }, [src])
+  }, [src, frost])
 
   return <canvas ref={ref} width={W} height={H} className={`tv-ambient${drawn ? ' is-in' : ''}`} aria-hidden="true" />
 }
