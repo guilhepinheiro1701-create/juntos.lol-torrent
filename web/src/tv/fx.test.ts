@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { chromiumMajor, tierForFrames } from './fx'
+import { chromiumMajor, fxTier, startFx, tierForFrames } from './fx'
+import { setSmallArt, sized } from './art'
 import { refractionProfile } from './liquidGlass'
 import { readTvSettings } from './settings'
 
@@ -41,5 +42,26 @@ describe('efeitos nas configuracoes', () => {
     expect(readTvSettings().effects).toBe('lite')
     localStorage.clear()
     expect(readTvSettings().effects).toBe('auto')
+  })
+})
+
+describe('legado', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('fica guardado nas configuracoes', () => {
+    localStorage.setItem('ss.tv.settings.v1', JSON.stringify({ effects: 'legacy', effectsChosen: true }))
+    expect(readTvSettings().effects).toBe('legacy')
+  })
+
+  it('poe as classes do legado e do leve juntas e pede imagens menores', () => {
+    startFx('legacy')
+    expect(fxTier()).toBe('legacy')
+    const root = document.documentElement.classList
+    expect(root.contains('fx-legacy') && root.contains('fx-lite')).toBe(true)
+    expect(sized('https://image.tmdb.org/t/p/original/abcdefgh1.jpg', 'w342')).toBe('/art/w185/abcdefgh1.jpg')
+    startFx('full')
+    expect(root.contains('fx-legacy') || root.contains('fx-lite')).toBe(false)
+    expect(sized('https://image.tmdb.org/t/p/original/abcdefgh1.jpg', 'w342')).toBe('/art/w342/abcdefgh1.jpg')
+    setSmallArt(false)
   })
 })

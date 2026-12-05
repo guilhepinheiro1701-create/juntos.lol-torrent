@@ -3,6 +3,7 @@ import { catalog, HOME_ROWS } from './data'
 import { sized } from './art'
 import { backdropOf } from './media'
 import { readProfiles } from './profiles'
+import { fxTier } from './fx'
 
 /** A abertura fica ao menos isto (a marca aparece) e no maximo aquilo. */
 const MIN_MS = 1400
@@ -34,14 +35,16 @@ function preload(onProgress: (done: number, total: number) => void): Promise<voi
     onProgress(done, total)
     return work.finally(() => { done += 1; onProgress(done, total) })
   }
+  const legacy = fxTier() === 'legacy'
   const photos = readProfiles().profiles.map((p) => track(warm(p.photo)))
   // As primeiras fileiras diferentes (o Top 10 e "Em alta" saem da mesma lista).
   const lists = HOME_ROWS.filter((row, i) => HOME_ROWS.findIndex((other) => other.type === row.type && other.genre === row.genre) === i).slice(0, 5)
   const rows = lists.map((row) => track(catalog(row.type, row.genre).catch(() => [])))
   const images = rows.map((list, index) => list.then((metas) => Promise.all([
     // O destaque comeca pelo primeiro titulo da primeira fileira.
-    ...(index === 0 ? metas.slice(0, 2).map((meta) => track(warm(backdropOf(meta)))) : []),
-    ...metas.slice(0, index < 2 ? 7 : 5).map((meta) => track(warm(sized(meta.poster, 'w342')))),
+    ...(index === 0 ? metas.slice(0, legacy ? 1 : 2).map((meta) => track(warm(backdropOf(meta)))) : []),
+    // No legado, so as capas das duas primeiras fileiras (a TV tem pouca memoria).
+    ...metas.slice(0, legacy ? (index < 2 ? 6 : 0) : index < 2 ? 7 : 5).map((meta) => track(warm(sized(meta.poster, 'w342')))),
   ])))
   return Promise.all([...photos, ...images]).then(() => undefined)
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loadImage, tintOfImage } from './art'
 import { coverCrop } from './media'
 import { frostLater } from './frost'
-import { useFxTier } from './fx'
+import { isLowTier, useFxTier } from './fx'
 
 /** A area da luz ambiente na tela (120% de 1920x1080) e o desfoque nela. */
 const SCREEN_W = 2304
@@ -25,11 +25,14 @@ export function Ambient({ src, onTint, frost }: { src?: string; onTint?: (color:
   const onTintRef = useRef(onTint)
   onTintRef.current = onTint
   // No leve a luz e o brilho colorido nem aparecem (tv.css): so o vidro do menu.
-  const lite = useFxTier() === 'lite'
+  const tier = useFxTier()
+  const lite = isLowTier(tier)
+  // No legado o menu e solido: nem o vidro pre-renderizado e preciso.
+  const legacy = tier === 'legacy'
 
   useEffect(() => {
     setDrawn(false)
-    if (!src) return
+    if (!src || legacy) return
     let live = true
     void loadImage(src).then((image) => {
       if (!live || !image) return
@@ -46,7 +49,7 @@ export function Ambient({ src, onTint, frost }: { src?: string; onTint?: (color:
       onTintRef.current?.(tintOfImage(image))
     })
     return () => { live = false }
-  }, [src, frost, lite])
+  }, [src, frost, lite, legacy])
 
   return <canvas ref={ref} width={W} height={H} className={`tv-ambient${drawn ? ' is-in' : ''}`} aria-hidden="true" />
 }

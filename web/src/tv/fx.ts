@@ -6,6 +6,10 @@
  * - "fosco": desfoque de fundo (`backdrop-filter: blur`) sem a refracao.
  * - "leve": nenhum filtro ao vivo. O vidro e uma imagem ja desfocada do fundo
  *   (frost.ts), os brilhos sao sombras fixas. Para TVs fracas.
+ * - "legado": o visual de antes do vidro, como fazem os apps grandes no nivel
+ *   mais baixo de aparelho: sem animacao, sem sombra nem degrade de tela
+ *   inteira, imagens menores e so as fileiras perto do foco montadas
+ *   (docs/tv-legado.md). Para a TV de 2021.
  *
  * Em "Automatico" (o padrao), a TV e medida: navegadores antigos (Tizen 6, o
  * Chromium 76 das Samsung 2021) ja comecam no leve; os outros passam por um
@@ -14,12 +18,14 @@
  */
 import { useSyncExternalStore } from 'react'
 import { liquidFilter } from './liquidGlass'
+import { setSmallArt } from './art'
 
-export type FxTier = 'glass' | 'frost' | 'lite'
-export type FxChoice = 'auto' | 'full' | 'lite'
+export type FxTier = 'glass' | 'frost' | 'lite' | 'legacy'
+export type FxChoice = 'auto' | 'full' | 'lite' | 'legacy'
 
-const STORE = 'ss.tv.fx.v1'
-const ORDER: FxTier[] = ['glass', 'frost', 'lite']
+/** v2: a medida antiga (v1) mandava a TV de 2021 para o leve; agora e o legado. */
+const STORE = 'ss.tv.fx.v2'
+const ORDER: FxTier[] = ['glass', 'frost', 'lite', 'legacy']
 /** Chromium antes disto (Tizen 6.5 e anteriores) nem e testado. */
 const MIN_CHROMIUM = 90
 
@@ -35,6 +41,9 @@ function apply(next: FxTier, reason: string) {
   why = reason
   const root = document.documentElement
   for (const name of ORDER) root.classList.toggle(`fx-${name}`, name === next)
+  // O legado tambem tem tudo o que o leve desliga.
+  if (next === 'legacy') root.classList.add('fx-lite')
+  setSmallArt(next === 'legacy')
   listeners.forEach((listener) => listener())
 }
 
@@ -111,12 +120,13 @@ export function startFx(next: FxChoice): void {
   choice = next
   if (next === 'full') { apply('glass', 'escolhido: completos'); return }
   if (next === 'lite') { apply('lite', 'escolhido: leves'); return }
+  if (next === 'legacy') { apply('legacy', 'escolhido: legado'); return }
   const saved = readSaved()
   if (saved) { apply(saved.tier, saved.why); return }
   const major = chromiumMajor(navigator.userAgent)
   if (major !== null && major < MIN_CHROMIUM) {
-    apply('lite', `navegador antigo (Chromium ${major})`)
-    save('lite', why)
+    apply('legacy', `navegador antigo (Chromium ${major})`)
+    save('legacy', why)
     return
   }
   // Ate medir, o meio-termo. O teste espera a tela de abertura assentar.
@@ -140,7 +150,7 @@ export function watchSlowness(): () => void {
   const windows: boolean[] = []
   let measuring = false
   const onKey = () => {
-    if (measuring || choice !== 'auto' || tier === 'lite') return
+    if (measuring || choice !== 'auto' || tier === 'legacy') return
     measuring = true
     const start = performance.now()
     let count = 0
@@ -181,4 +191,9 @@ export function useFxTier(): FxTier {
 /** Esquece a medida (Configuracoes > Efeitos > Automatico mede de novo). */
 export function forgetMeasure(): void {
   try { localStorage.removeItem(STORE) } catch {}
+}
+
+/** Leve ou legado: nada de luz ambiente nem brilho colorido. */
+export function isLowTier(value: FxTier): boolean {
+  return value === 'lite' || value === 'legacy'
 }

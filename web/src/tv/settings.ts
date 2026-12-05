@@ -8,7 +8,8 @@ export interface TvSettings {
   autoSubs: boolean
   /**
    * "auto": a TV e medida e escolhe (fx.ts); "full": vidro liquido sempre;
-   * "lite": vidro pre-renderizado e brilhos fixos (TVs mais lentas).
+   * "lite": vidro pre-renderizado e brilhos fixos (TVs mais lentas);
+   * "legacy": o visual de antes, sem animacoes (TVs que travam no leve).
    */
   effects: FxChoice
   /** A pessoa escolheu os efeitos (antes, "full" era so o padrao). */
@@ -26,7 +27,7 @@ export function readTvSettings(): TvSettings {
       language: (['auto', 'dubbed', 'original'] as const).includes(raw.language as never) ? raw.language as LanguageChoice : DEFAULTS.language,
       autoSubs: typeof raw.autoSubs === 'boolean' ? raw.autoSubs : DEFAULTS.autoSubs,
       // "full" guardado sem escolha explicita era so o padrao antigo: vira automatico.
-      effects: raw.effects === 'lite' ? 'lite' : raw.effects === 'full' && raw.effectsChosen ? 'full' : 'auto',
+      effects: raw.effects === 'lite' || raw.effects === 'legacy' ? raw.effects : raw.effects === 'full' && raw.effectsChosen ? 'full' : 'auto',
       effectsChosen: raw.effectsChosen === true,
     }
   } catch {

@@ -11,8 +11,20 @@ const LOCAL = /^\/art\/(w\d+)\/([A-Za-z0-9.]+)$/
  * O tamanho que a TV precisa de cada imagem. O catalogo manda fundos em
  * "original" (ate 4K): decodificar isso a cada foco era o que travava.
  */
-export function sized(url: string | undefined, size: ArtSize): string | undefined {
+/**
+ * No legado, cada imagem vem um degrau menor (como os apps grandes fazem nos
+ * aparelhos fracos): menos bytes, decodificacao mais rapida e menos memoria
+ * de video ocupada pelas capas que estao na tela.
+ */
+const SMALLER: Record<ArtSize, ArtSize> = { w185: 'w185', w342: 'w185', w500: 'w342', w780: 'w500', w1280: 'w780' }
+let small = false
+export function setSmallArt(on: boolean): void {
+  small = on
+}
+
+export function sized(url: string | undefined, wanted: ArtSize): string | undefined {
   if (!url) return url
+  const size = small ? SMALLER[wanted] : wanted
   const file = TMDB.exec(url)?.[1]
   if (file) return `/art/${size}/${file}`
   return url.replace(/(image\.tmdb\.org\/t\/p\/)(original|w\d+)\//, `$1${size}/`)

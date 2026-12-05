@@ -131,6 +131,7 @@ func NewServer(cfg config.Config, store *room.Store, opts ...ServerOption) *gin.
 		}()
 	}
 	NewProfilePhotos(filepath.Join(cfg.DataDir, "profile-photos")).Register(r)
+	NewTVTelemetry().Register(r)
 	registerFrontend(r, cfg.WebDir)
 	return r
 }

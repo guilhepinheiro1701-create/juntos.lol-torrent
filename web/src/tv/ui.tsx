@@ -6,6 +6,7 @@ import { cardData, hero } from './media'
 import type { Category, Studio } from './data'
 import { useFxTier } from './fx'
 import { useLiquidGlass } from './liquidGlass'
+import { useNearFocus } from './rowWindow'
 
 const PATHS: Record<string, string> = {
   home: 'M12 3 2 11h3v9h5v-6h4v6h5v-9h3z',
@@ -184,8 +185,9 @@ export const Top10Card = memo(function Top10Card({ meta, rank, onSelect, onFocus
   )
 })
 
-export function Row({ title, children, first, scrollAt }: { title: string; children: ReactNode; first?: boolean; scrollAt?: number }) {
+export function Row({ title, children, first, scrollAt, order }: { title: string; children: ReactNode; first?: boolean; scrollAt?: number; order?: number }) {
   const ref = useRef<HTMLElement>(null)
+  const nearFocus = useNearFocus(order)
   // As capas sao pedidas com a fileira ainda a umas tres fileiras de distancia:
   // quando a pessoa chega nela, ja estao la.
   const [near, setNear] = useState(false)
@@ -194,10 +196,10 @@ export function Row({ title, children, first, scrollAt }: { title: string; child
     return watch(ref.current, () => setNear(true))
   }, [near])
   return (
-    <section ref={ref} className={`tv-row${first ? ' is-first' : ''}`} data-row data-scroll-at={scrollAt}>
+    <section ref={ref} className={`tv-row${first ? ' is-first' : ''}`} data-row data-scroll-at={scrollAt} data-order={order}>
       <h2 className="tv-row-title">{title}</h2>
       <div className="tv-row-clip">
-        <div className="tv-row-track" data-track="0"><RowNear.Provider value={near}>{children}</RowNear.Provider></div>
+        <div className="tv-row-track" data-track="0"><RowNear.Provider value={near && nearFocus}>{children}</RowNear.Provider></div>
       </div>
     </section>
   )

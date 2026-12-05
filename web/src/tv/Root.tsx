@@ -4,6 +4,7 @@ import { ProfilePicker } from './ProfileScreens'
 import { TvApp } from './TvApp'
 import { exitApp } from './tizen'
 import { leaveProfile, selectProfile, sessionProfile } from './profiles'
+import { markFirstCover, markTelemetry } from './telemetry'
 
 type Stage = { at: 'boot' } | { at: 'pick' } | { at: 'app'; profile: string }
 
@@ -16,10 +17,13 @@ export function TvRoot() {
   const [again] = useState(sessionProfile)
   const [stage, setStage] = useState<Stage>({ at: 'boot' })
   const enter = (id: string) => {
+    markFirstCover('capaDepoisDoPerfil', performance.now())
     selectProfile(id)
     setStage({ at: 'app', profile: id })
   }
-  if (stage.at === 'boot') return <Boot fast={again !== null} onReady={() => (again ? enter(again) : setStage({ at: 'pick' }))} />
+  if (stage.at === 'boot') {
+    return <Boot fast={again !== null} onReady={() => { markTelemetry('abertura', performance.now()); if (again) enter(again); else setStage({ at: 'pick' }) }} />
+  }
   if (stage.at === 'pick') return <ProfilePicker onPick={(profile) => enter(profile.id)} onBack={exitApp} />
   return <TvApp key={stage.profile} onSwitchProfile={() => { leaveProfile(); setStage({ at: 'pick' }) }} />
 }

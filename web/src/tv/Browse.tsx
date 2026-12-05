@@ -7,7 +7,9 @@ import { ContinueCard } from './Continue'
 import { CATEGORIES, meta as loadMeta, rowCatalog, savedCatalog, studiosList, tasteRows, type Category, type RowDef, type Studio } from './data'
 import { focusFirst } from './focus'
 import { CategoryCard, GlassRound, Icon, PosterCard, Row, StudioCard, TitleArt, Top10Card } from './ui'
+import { setFocusedRow } from './rowWindow'
 import { loadImage } from './art'
+import { fxTier } from './fx'
 import { Backdrop } from './Backdrop'
 import { ambientOf, backdropOf, entryMeta, hero, remainingLabel } from './media'
 import { readBrief, type Brief } from './saved'
@@ -173,7 +175,9 @@ function HeroInfo({ shown, known, featured, onOpen, onPlay }: HeroInfoProps) {
 
 /** A parte da lista que a fileira mostra. */
 function slice(row: RowDef, metas: CatalogMeta[]): CatalogMeta[] {
-  return row.top10 ? metas.slice(0, 10) : metas.slice(row.skip ?? 0, (row.skip ?? 0) + 24)
+  // No legado, metade dos cartoes por fileira: menos elementos na pagina.
+  const count = fxTier() === 'legacy' ? 12 : 24
+  return row.top10 ? metas.slice(0, 10) : metas.slice(row.skip ?? 0, (row.skip ?? 0) + count)
 }
 
 /** As listas guardadas so valem para as fileiras do catalogo (nao produtora nem recomendacao filtrada). */
@@ -296,6 +300,9 @@ export function Browse({ rows: baseRows, personal, active, onOpen, onResume, onP
     if (!root) return
     const onFocus = (event: FocusEvent) => {
       const row = (event.target as HTMLElement | null)?.closest('[data-row]')
+      // A fileira em foco (o destaque conta como antes da primeira).
+      const order = row?.getAttribute('data-order')
+      setFocusedRow(order == null ? -1 : Number(order))
       const rows = Array.from(root.querySelectorAll('.tv-scroll-inner > [data-row], .tv-scroll-inner > .tv-hero-slot [data-row]'))
       root.classList.toggle('is-deep', row ? rows.indexOf(row) > 1 : false)
     }
@@ -315,14 +322,14 @@ export function Browse({ rows: baseRows, personal, active, onOpen, onResume, onP
     if (state?.status === 'error') return null
     if (!state || state.status === 'loading') {
       return (
-        <Row key={row.key} title={row.title} first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
+        <Row key={row.key} title={row.title} first={index === 0} order={index} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
           {Array.from({ length: 8 }, (_, i) => <div key={i} className={row.top10 ? 'tv-top10 tv-skeleton' : 'tv-poster tv-skeleton'} />)}
         </Row>
       )
     }
     if (state.metas.length === 0) return null
     return (
-      <Row key={row.key} title={row.title} first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
+      <Row key={row.key} title={row.title} first={index === 0} order={index} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
         {state.metas.map((meta, i) => (row.top10
           ? <Top10Card key={meta.id} meta={meta} rank={i + 1} onSelect={onOpen} />
           : <PosterCard key={meta.id} meta={meta} onSelect={onOpen} progress={progressOf.get(`${meta.type}:${meta.id}`)} />))}
@@ -337,7 +344,7 @@ export function Browse({ rows: baseRows, personal, active, onOpen, onResume, onP
         <div className="tv-scroll-inner">
         <HeroInfo shown={shown} known={known} featured={featured} onOpen={onOpen} onPlay={onPlay} />
         {continuing.length > 0 ? (
-          <Row title="Continuar assistindo" first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
+          <Row title="Continuar assistindo" first={index === 0} order={index} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
             {continuing.map((entry) => {
               const asMeta = entryMeta(entry)
               return <ContinueCard key={entry.key} entry={entry} onSelect={() => (onResume ? onResume(entry) : onOpen(asMeta))} onFocusMeta={() => hero.set(asMeta)} />
@@ -345,7 +352,7 @@ export function Browse({ rows: baseRows, personal, active, onOpen, onResume, onP
           </Row>
         ) : null}
         {personal && list.length > 0 ? (
-          <Row title="Minha lista" first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
+          <Row title="Minha lista" first={index === 0} order={index} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
             {list.slice(0, 30).map((entry) => {
               const asMeta = listEntryToMeta(entry)
               return <PosterCard key={`${entry.type}:${entry.id}`} meta={asMeta} onSelect={onOpen} />
@@ -356,12 +363,12 @@ export function Browse({ rows: baseRows, personal, active, onOpen, onResume, onP
         {baseRows.slice(0, 2).map(renderRow)}
         {forYou.map(renderRow)}
         {onCategory ? (
-          <Row title="Categorias" first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
+          <Row title="Categorias" first={index === 0} order={index} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
             {CATEGORIES.map((category) => <CategoryCard key={category.key} category={category} onSelect={onCategory} />)}
           </Row>
         ) : null}
         {onStudio && studios.length > 0 ? (
-          <Row title="Produtoras e canais" first={index === 0} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
+          <Row title="Produtoras e canais" first={index === 0} order={index} scrollAt={index++ === 0 ? FIRST_AT : undefined}>
             {studios.map((studio) => <StudioCard key={studio.id} studio={studio} onSelect={onStudio} />)}
           </Row>
         ) : null}

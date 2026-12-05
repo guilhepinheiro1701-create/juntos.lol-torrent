@@ -838,3 +838,59 @@ html.fx-lite .tv-browse.is-deep .tv-hero { transition: none; }
 html.fx-lite .tv-row-track { transition-duration: 260ms; }
 html.fx-lite .tv-scroll-inner { transition-duration: 280ms; }
 html.fx-lite .tv-nav-panel::before { opacity: 1; }
+
+/* ======================================================================
+   Legado (fx-legacy, sempre junto com fx-lite): o visual de antes do vidro,
+   no nivel mais baixo de aparelho, como os apps grandes fazem: nada anima
+   (o foco e a rolagem mudam de uma vez), nada de sombra com desfoque nem
+   degrade de tela inteira, o menu volta a ser a coluna de icones fixa.
+   ====================================================================== */
+html.fx-legacy *, html.fx-legacy *::before, html.fx-legacy *::after { transition: none !important; animation: none !important; }
+/* So o que diz "esta carregando" continua andando. */
+html.fx-legacy .tv-spinner { animation: tv-spin 0.9s linear infinite !important; }
+html.fx-legacy .tv-progress > span { animation: tv-progress 1.5s ease-in-out infinite !important; }
+html.fx-legacy .tv-trailer-hint { animation: tv-fadeout 5s ease forwards !important; }
+html.fx-legacy .tv-hero, html.fx-legacy .tv-rows, html.fx-legacy .tv-card:focus { will-change: auto; }
+html.fx-legacy .tv-app { --left: 156px; }
+
+/* Menu: coluna de icones sempre a vista; com o foco nela, abre com os nomes. */
+html.fx-legacy .tv-nav { width: 120px; background: #08090d; }
+html.fx-legacy .tv-nav::after, html.fx-legacy .tv-nav-pill, html.fx-legacy .tv-nav-panel::before { display: none; }
+html.fx-legacy .tv-nav-panel {
+  top: 0; left: 0; width: 120px; height: 1080px; padding: 40px 18px; border-radius: 0;
+  background: #08090d; box-shadow: none; opacity: 1; transform: none; overflow: hidden;
+}
+html.fx-legacy .tv-nav:focus-within .tv-nav-panel { width: 440px; border-right: 2px solid rgba(255, 255, 255, 0.12); }
+html.fx-legacy .tv-nav-head { visibility: hidden; }
+html.fx-legacy .tv-nav:focus-within .tv-nav-head { visibility: visible; }
+html.fx-legacy .tv-nav-item { width: 84px; padding: 0 24px; border-radius: 16px; }
+html.fx-legacy .tv-nav:focus-within .tv-nav-item { width: 404px; }
+html.fx-legacy .tv-nav-item.is-on:not(:focus) { background: none; box-shadow: inset 4px 0 0 #fff; }
+html.fx-legacy .tv-nav-label { display: none; }
+html.fx-legacy .tv-nav:focus-within .tv-nav-label { display: inline; }
+html.fx-legacy .tv-nav-item:focus { transform: none; box-shadow: none; }
+
+/* Destaque: a arte no alto a direita, como antes; um degrade so na beirada. */
+html.fx-legacy .tv-hero-art { left: 480px; width: 1440px; height: 810px; }
+html.fx-legacy .tv-hero-shade {
+  left: 480px; width: 1440px; height: 810px;
+  background:
+    linear-gradient(90deg, var(--bg) 0%, rgba(6, 7, 11, 0) 34%),
+    linear-gradient(0deg, var(--bg) 0%, rgba(6, 7, 11, 0) 30%);
+}
+html.fx-legacy .tv-backdrop { animation: none; }
+html.fx-legacy .tv-img { opacity: 1; }
+
+/* Foco: borda branca, sem crescer, sem sombra, sem reflexo. */
+html.fx-legacy .tv-card:focus, html.fx-legacy .tv-top10:focus, html.fx-legacy .tv-episode:focus { transform: none; }
+html.fx-legacy .tv-poster:focus, html.fx-legacy .tv-wide:focus, html.fx-legacy .tv-category:focus, html.fx-legacy .tv-studio:focus,
+html.fx-legacy .tv-top10:focus .tv-top10-poster, html.fx-legacy .tv-episode:focus .tv-episode-thumb { box-shadow: 0 0 0 5px #fff; }
+html.fx-legacy .tv-poster::before, html.fx-legacy .tv-wide::before, html.fx-legacy .tv-top10-poster::before, html.fx-legacy .tv-episode-thumb::before,
+html.fx-legacy .tv-poster::after, html.fx-legacy .tv-wide::after, html.fx-legacy .tv-category::after, html.fx-legacy .tv-studio::after,
+html.fx-legacy .tv-top10-poster::after, html.fx-legacy .tv-episode-thumb::after { display: none; }
+html.fx-legacy .tv-btn:focus, html.fx-legacy .tv-chip:focus, html.fx-legacy .tv-key:focus, html.fx-legacy .tvp-ctl:focus,
+html.fx-legacy .tvp-option:focus, html.fx-legacy .tv-profile:focus, html.fx-legacy .tv-avatar-pick:focus { transform: none; box-shadow: none; }
+html.fx-legacy .tv-profile:focus .tv-profile-pic, html.fx-legacy .tv-avatar-pick:focus .tv-avatar { box-shadow: 0 0 0 5px #fff; }
+html.fx-legacy .tv-glass, html.fx-legacy .tv-nav-panel { box-shadow: none; }
+html.fx-legacy .tv-category-label, html.fx-legacy .tv-boot-brand { text-shadow: none; }
+html.fx-legacy .tv-boot, html.fx-legacy .tv-profiles { background: var(--bg); }
