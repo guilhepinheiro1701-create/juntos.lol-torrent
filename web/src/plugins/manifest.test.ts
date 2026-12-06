@@ -59,8 +59,8 @@ describe('parseManifest', () => {
   })
 
   it('caps how many hosts one plugin may ask for, and says so', () => {
-    const many = Array.from({ length: 17 }, (_, index) => `h${index}.com`)
-    expect(() => parseManifest({ ...valid, hosts: many })).toThrow(/at most 16/)
+    const many = Array.from({ length: 33 }, (_, index) => `h${index}.com`)
+    expect(() => parseManifest({ ...valid, hosts: many })).toThrow(/at most 32/)
   })
 
   it('rejects entries that are not strings at all', () => {

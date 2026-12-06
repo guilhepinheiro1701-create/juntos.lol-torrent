@@ -94,3 +94,81 @@ describe('fontes novas (TPB e EZTV)', () => {
     expect(fromEztv(raw, { id: 'tt1:1:3' })).toBeNull()
   })
 })
+
+type Stream = { infoHash: string; title: string; name: string }
+type Rows = Stream[]
+/** O .d.ts so declara manifest e streams; os adaptadores sao testados aqui. */
+const load = async () => await import('./builtin-source.js') as unknown as {
+  searchText: (ctx: unknown) => string | null
+  titleFits: (raw: unknown, title: string) => boolean
+  fromTheRarbg: (body: unknown, ctx: unknown) => Rows | null
+  fromYts: (body: unknown, ctx: unknown) => Rows | null
+  fromLimeTorrents: (text: string) => Rows
+  fromBt4g: (text: string) => Rows
+  fromTorrentDownloads: (text: string) => Rows
+  fromNyaa: (text: string) => Rows
+  release: (source: string, name: string, hash: string, seeds: unknown, bytes: unknown) => Stream | null
+}
+
+describe('fontes da 4.7 (TheRARBG, YTS, buscas por texto e RSS)', () => {
+  const H = 'a'.repeat(40)
+
+  it('monta a busca com SxxEyy na serie e so o titulo no filme', async () => {
+    const { searchText } = await load()
+    expect(searchText({ type: 'series', id: 'tt1:1:2', title: 'Loki' })).toBe('Loki S01E02')
+    expect(searchText({ type: 'movie', id: 'tt1', title: 'Duna' })).toBe('Duna')
+    expect(searchText({ type: 'movie', id: 'tt1', title: '' })).toBeNull()
+  })
+
+  it('a busca por texto so aceita release com todas as palavras do titulo', async () => {
+    const { titleFits } = await load()
+    const raw = (name: string) => ({ title: `${name}\n👤 3` })
+    expect(titleFits(raw('Spider.Man.No.Way.Home.2021.1080p'), 'Spider-Man: No Way Home')).toBe(true)
+    expect(titleFits(raw('Spider-Man.Far.From.Home.2019'), 'Spider-Man: No Way Home')).toBe(false)
+    expect(titleFits(raw('Qualquer coisa'), '')).toBe(true)
+  })
+
+  it('TheRARBG descarta o que tem outro IMDb', async () => {
+    const { fromTheRarbg } = await load()
+    const got = fromTheRarbg({ results: [
+      { n: 'Certo', h: H.toUpperCase(), se: 4, s: 1024 ** 3, i: 'tt1' },
+      { n: 'Outro', h: 'b'.repeat(40), se: 4, s: 1, i: 'tt2' },
+    ] }, { imdb: 'tt1' })
+    expect(got).toHaveLength(1)
+    expect(got?.[0]).toMatchObject({ infoHash: H, name: 'TheRARBG' })
+    expect(got?.[0].title).toContain('⚙️ TheRARBG')
+  })
+
+  it('YTS vira um release por qualidade, so do filme pedido', async () => {
+    const { fromYts } = await load()
+    const got = fromYts({ status: 'ok', data: { movies: [
+      { imdb_code: 'tt1', title_long: 'Filme (2020)', torrents: [{ hash: H, quality: '1080p', type: 'bluray', seeds: 9, size_bytes: 2e9 }] },
+      { imdb_code: 'tt9', title_long: 'Outro', torrents: [{ hash: H, quality: '720p' }] },
+    ] } }, { imdb: 'tt1' })
+    expect(got).toHaveLength(1)
+    expect(got?.[0].title).toMatch(/^Filme \(2020\) 1080p bluray/)
+  })
+
+  it('le os feeds RSS (LimeTorrents, BT4G, TorrentDownloads, Nyaa)', async () => {
+    const m = await load()
+    const lime = `<rss><item><title>Loki S01E01 720p</title><size>1336698426</size><description>Seeds: 75 , Leechers 29</description><enclosure url="https://itorrents.net/torrent/${H.toUpperCase()}.torrent?title=x" type="application/x-bittorrent" /></item></rss>`
+    expect(m.fromLimeTorrents(lime)[0]).toMatchObject({ infoHash: H, name: 'LimeTorrents' })
+    expect(m.fromLimeTorrents(lime)[0].title).toContain('👤 75')
+
+    const bt4g = `<rss><item><title>Loki.S01E01.1080p</title><link>magnet:?xt=urn:btih:${H}&amp;dn=Loki</link></item></rss>`
+    expect(m.fromBt4g(bt4g)[0]).toMatchObject({ infoHash: H })
+
+    const td = `<rss><item><title>- Loki S01E01 2160p</title><size>8766299553</size><seeders>56</seeders><info_hash>${H}</info_hash></item></rss>`
+    expect(m.fromTorrentDownloads(td)[0].title).toMatch(/^Loki S01E01 2160p\n👤 56 💾/)
+
+    const nyaa = `<rss><item><title>[Grupo] Frieren - 01 (1080p)</title><nyaa:seeders>8</nyaa:seeders><nyaa:infoHash>${H}</nyaa:infoHash><nyaa:size>1.4 GiB</nyaa:size></item></rss>`
+    expect(m.fromNyaa(nyaa)[0].title).toContain('💾 1.40 GB')
+  })
+
+  it('converte hash base32 de magnet antigo para hex', async () => {
+    const { release } = await load()
+    // base32 de 20 bytes zero = 32 "A"
+    expect(release('X', 'n', 'A'.repeat(32), 1, 1)?.infoHash).toBe('0'.repeat(40))
+    expect(release('X', 'n', 'nao-e-hash', 1, 1)).toBeNull()
+  })
+})
