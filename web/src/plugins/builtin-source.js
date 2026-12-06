@@ -25,8 +25,8 @@
 
 export const manifest = {
   id: 'juntos-torrent-sources',
-  name: 'Fontes BR (BeTor, Pleiades, Mico-Leão...) + Torrentio + TPB',
-  version: '4.6.0',
+  name: 'Fontes BR + Torrentio, TPB, TheRARBG, YTS, Nyaa e mais',
+  version: '4.7.0',
   // Every host this plugin may ever reach. The page compares the hostname of
   // each request against this list by exact equality, on the URL asked for and
   // again on the URL the answer came from, so a host added to PROVIDERS later
@@ -48,6 +48,16 @@ export const manifest = {
     'torrentsdb.com',
     'apibay.org',
     'eztvx.to',
+    'mediafusionfortheweebs.midnightignite.me',
+    'therarbg.com',
+    'movies-api.accel.li',
+    'torrents-csv.com',
+    'bitsearch.eu',
+    'solidtorrents.eu',
+    'www.limetorrents.fun',
+    'bt4gprx.com',
+    'www.torrentdownloads.pro',
+    'nyaa.si',
   ],
   updateUrl: 'https://github.com/guilhepinheiro1701-create/juntos.lol-torrent',
 }
@@ -72,6 +82,21 @@ const TORRENTIO_CONFIG = [
   'qualityfilter=scr,cam,unknown',
   'limit=20',
 ].join('|')
+
+/** Os rastreadores do Torrentio fora de TORRENTIO_CONFIG: o resto do mundo. */
+const TORRENTIO_WORLD_CONFIG = [
+  'providers=rutor,rutracker,torrent9,ilcorsaronero,mejortorrent,wolfmax4k,cinecalidad,besttorrents',
+  'language=portuguese',
+  'sort=qualitysize',
+  'qualityfilter=scr,cam,unknown',
+  'limit=20',
+].join('|')
+
+/** A URL de busca com o texto ja codificado, ou null sem titulo. */
+const withQuery = (ctx, build) => {
+  const q = searchText(ctx)
+  return q === null ? null : build(encodeURIComponent(q))
+}
 
 /**
  * base64url, because the worker scope keeps `btoa` and this is the whole of
@@ -217,6 +242,143 @@ export function fromEztv(raw, ctx) {
   const name = String(raw.filename || raw.title || 'sem título')
   return { name: 'EZTV', title: `${name}\n${stats.join(' ')}`, infoHash: hash.toLowerCase() }
 }
+
+/** O que se digita na busca de um site: o titulo, e na serie o SxxEyy junto. */
+export function searchText(ctx) {
+  if (ctx.title === '') return null
+  if (ctx.type !== 'series') return ctx.title
+  const [, s, e] = String(ctx.id).split(':').map(Number)
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return ctx.title
+  return `${ctx.title} S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}`
+}
+
+const words = (text) => String(text).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/['’]/g, '').split(/[^a-z0-9]+/).filter((word) => word !== '')
+
+/** O nome do release tem todas as palavras do titulo? Sem titulo, nao ha como julgar. */
+export function titleFits(raw, title) {
+  const wanted = words(title ?? '')
+  if (wanted.length === 0) return true
+  const name = String(raw?.behaviorHints?.filename ?? raw?.title ?? '').split('\n')[0]
+  const have = new Set(words(name))
+  return wanted.every((word) => have.has(word))
+}
+
+/** Um release achado por hash, no formato que o app le, com o site na linha do ⚙️. */
+export function release(source, name, hash, seeds, bytes) {
+  let hex = String(hash ?? '').trim()
+  if (/^[a-z2-7]{32}$/i.test(hex)) hex = base32ToHex(hex)
+  if (!/^[0-9a-f]{40}$/i.test(hex)) return null
+  const label = String(name ?? '').trim() || 'sem título'
+  const stats = []
+  if (Number.isFinite(Number(seeds)) && seeds !== null && seeds !== '') stats.push(`👤 ${Math.trunc(Number(seeds))}`)
+  if (Number.isFinite(Number(bytes)) && Number(bytes) > 0) stats.push(`💾 ${humanSize(Number(bytes))}`)
+  stats.push(`⚙️ ${source}`)
+  return { name: source, title: `${label}\n${stats.join(' ')}`, infoHash: hex.toLowerCase(), behaviorHints: { filename: label } }
+}
+
+/** Magnets antigos trazem o hash em base32 (32 letras); o app quer os 40 hex. */
+function base32ToHex(text) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  let bits = ''
+  for (const char of text.toUpperCase()) bits += alphabet.indexOf(char).toString(2).padStart(5, '0')
+  let hex = ''
+  for (let i = 0; i + 4 <= bits.length; i += 4) hex += parseInt(bits.slice(i, i + 4), 2).toString(16)
+  return hex
+}
+
+const hashFromMagnet = (magnet) => /btih:([0-9a-z]{32,40})/i.exec(String(magnet ?? ''))?.[1] ?? ''
+
+/** "1.4 GiB" / "700 MB" em bytes (o Nyaa escreve assim). */
+function parseSize(text) {
+  const m = /([\d.]+)\s*([KMGT]?)i?B/i.exec(String(text ?? ''))
+  if (!m) return 0
+  return Number(m[1]) * 1024 ** ' KMGT'.indexOf(m[2].toUpperCase() || ' ')
+}
+
+function decodeXml(text) {
+  return String(text)
+    .replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .trim()
+}
+
+/**
+ * Os `<item>` de um feed RSS, cada um como `{tag: texto}`, e o `url` do
+ * `<enclosure>` em `enclosure`. O worker nao tem DOMParser; para estes feeds,
+ * planos e de um nivel so, uma expressao basta.
+ */
+export function rssItems(text) {
+  const items = []
+  for (const [, body] of String(text).matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const item = {}
+    for (const m of body.matchAll(/<([\w:]+)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/g)) item[m[1]] = decodeXml(m[2])
+    const enclosure = /<enclosure\s[^>]*url="([^"]+)"/.exec(body)
+    if (enclosure) item.enclosure = decodeXml(enclosure[1])
+    items.push(item)
+  }
+  return items
+}
+
+/** TheRARBG: `{results: [{n, h, se, s, i}]}`; `i` e o IMDb, que filtra a busca por texto. */
+export function fromTheRarbg(body, ctx) {
+  if (!Array.isArray(body?.results)) return null
+  return body.results
+    .filter((raw) => !/^tt\d+$/.test(String(raw?.i ?? '')) || raw.i === ctx.imdb)
+    .map((raw) => release('TheRARBG', raw?.n, raw?.h, raw?.se, raw?.s))
+    .filter((s) => s !== null)
+}
+
+/** YTS: um filme com `torrents: [{hash, quality, type, video_codec, seeds, size_bytes}]`. */
+export function fromYts(body, ctx) {
+  const movies = Array.isArray(body?.data?.movies) ? body.data.movies : null
+  if (movies === null) return body?.status === 'ok' ? [] : null
+  const out = []
+  for (const movie of movies) {
+    if (movie?.imdb_code !== ctx.imdb || !Array.isArray(movie.torrents)) continue
+    for (const t of movie.torrents) {
+      const name = [movie.title_long ?? movie.title, t.quality, t.type, t.video_codec, t.audio_channels && `${t.audio_channels}ch`, 'YTS']
+        .filter(Boolean).join(' ')
+      const stream = release('YTS', name, t.hash, t.seeds, t.size_bytes)
+      if (stream) out.push(stream)
+    }
+  }
+  return out
+}
+
+/** Torrents-CSV: `{torrents: [{infohash, name, seeders, size_bytes}]}`. */
+export const fromTorrentsCsv = (body) => (Array.isArray(body?.torrents)
+  ? body.torrents.map((raw) => release('Torrents-CSV', raw?.name, raw?.infohash, raw?.seeders, raw?.size_bytes)).filter((s) => s !== null)
+  : null)
+
+/** BitSearch / SolidTorrents: `{success, results: [{infohash, title, seeders, size}]}`. */
+export const fromBitSearch = (body) => (Array.isArray(body?.results)
+  ? body.results.map((raw) => release('BitSearch', raw?.title, raw?.infohash, raw?.seeders, raw?.size)).filter((s) => s !== null)
+  : null)
+
+/** LimeTorrents: o hash vem no link do `.torrent` (itorrents), os seeds na descricao. */
+export const fromLimeTorrents = (text) => rssItems(text).map((item) => release(
+  'LimeTorrents', item.title, /\/torrent\/([0-9a-f]{40})\.torrent/i.exec(item.enclosure ?? '')?.[1],
+  /Seeds:\s*(\d+)/i.exec(item.description ?? '')?.[1] ?? null, item.size,
+)).filter((s) => s !== null)
+
+/** BT4G: o magnet e o proprio `<link>`. */
+export const fromBt4g = (text) => rssItems(text).map((item) => release(
+  'BT4G', item.title, hashFromMagnet(item.link), null, parseSize(item.description),
+)).filter((s) => s !== null)
+
+/** Torrent Downloads: `<info_hash>`, `<seeders>`, `<size>` em bytes. */
+export const fromTorrentDownloads = (text) => rssItems(text).map((item) => release(
+  'TorrentDownloads', item.title?.replace(/^[-\s]+/, ''), item.info_hash, item.seeders, item.size,
+)).filter((s) => s !== null)
+
+/** Nyaa (anime): `<nyaa:infoHash>`, `<nyaa:seeders>`, `<nyaa:size>` escrito ("1.4 GiB"). */
+export const fromNyaa = (text) => rssItems(text).map((item) => release(
+  'Nyaa', item.title, item['nyaa:infoHash'], item['nyaa:seeders'], parseSize(item['nyaa:size']),
+)).filter((s) => s !== null)
 
 /** The indexer answers `{results, count}`, not `{streams}`. */
 const indexerProvider = (site, label) => ({
@@ -376,6 +538,107 @@ const PROVIDERS = [
       { base: 'https://mediafusion.elfhosted.com', config: MEDIAFUSION_CONFIG || null },
     ],
   },
+  {
+    // Os rastreadores do Torrentio que a config principal nao pede: russos
+    // (RuTor, RuTracker, com muito remux e 4K), franceses, italianos,
+    // espanhois e latinos. Releases multi-audio que muitas vezes trazem PT.
+    name: 'Torrentio · Mundo',
+    mirrors: [
+      { base: 'https://torrentio.strem.fun', config: TORRENTIO_WORLD_CONFIG },
+      { base: 'https://torrentio.elfhosted.com', config: TORRENTIO_WORLD_CONFIG },
+    ],
+  },
+  {
+    // A instancia de MediaFusion voltada a anime (Nyaa, AnimeTosho, SubsPlease
+    // ja indexados), que tambem responde filmes e series comuns.
+    name: 'MediaFusion Weebs',
+    mirrors: [
+      { base: 'https://mediafusionfortheweebs.midnightignite.me', config: null },
+    ],
+  },
+  {
+    // TheRARBG: o sucessor do RARBG, com o IMDb em cada release. Filme pelo
+    // IMDb; serie pelo titulo + SxxEyy, conferindo o IMDb de volta.
+    name: 'TheRARBG',
+    textual: true,
+    needsTitle: true,
+    adapt: fromTheRarbg,
+    mirrors: [{
+      url: (ctx) => {
+        if (!/^tt\d+$/.test(ctx.imdb)) return null
+        const keywords = ctx.type === 'series' ? searchText(ctx) : ctx.imdb
+        return keywords === null ? null : `https://therarbg.com/get-posts/keywords:${encodeURIComponent(keywords)}/?format=json`
+      },
+    }],
+  },
+  {
+    // YTS: filmes em 720p/1080p/2160p, leves e bem semeados, pelo IMDb.
+    name: 'YTS',
+    types: ['movie'],
+    adapt: fromYts,
+    mirrors: [
+      { url: (ctx) => (/^tt\d+$/.test(ctx.imdb) ? `https://movies-api.accel.li/api/v2/list_movies.json?query_term=${ctx.imdb}` : null) },
+    ],
+  },
+  {
+    // Torrents-CSV: um banco aberto de milhoes de torrents, por nome.
+    name: 'Torrents-CSV',
+    needsTitle: true,
+    search: true,
+    adapt: fromTorrentsCsv,
+    mirrors: [{ url: (ctx) => withQuery(ctx, (q) => `https://torrents-csv.com/service/search?q=${q}&size=40`) }],
+  },
+  {
+    // BitSearch (o SolidTorrents e o mesmo acervo, de reserva): busca no DHT.
+    name: 'BitSearch',
+    needsTitle: true,
+    search: true,
+    adapt: fromBitSearch,
+    mirrors: [
+      { url: (ctx) => withQuery(ctx, (q) => `https://bitsearch.eu/api/v1/search?q=${q}&sort=seeders`) },
+      { url: (ctx) => withQuery(ctx, (q) => `https://solidtorrents.eu/api/v1/search?q=${q}&sort=seeders`) },
+    ],
+  },
+  {
+    name: 'LimeTorrents',
+    needsTitle: true,
+    search: true,
+    text: true,
+    adapt: fromLimeTorrents,
+    mirrors: [{
+      url: (ctx) => {
+        const q = searchText(ctx)
+        const slug = q === null ? '' : words(q).join('-')
+        return slug === '' ? null : `https://www.limetorrents.fun/searchrss/${slug}/`
+      },
+    }],
+  },
+  {
+    // BT4G: indexa o DHT inteiro, entao acha ate o que nenhum site lista.
+    name: 'BT4G',
+    needsTitle: true,
+    search: true,
+    text: true,
+    adapt: fromBt4g,
+    mirrors: [{ url: (ctx) => withQuery(ctx, (q) => `https://bt4gprx.com/search?q=${q}&page=rss&orderby=seeders`) }],
+  },
+  {
+    name: 'TorrentDownloads',
+    needsTitle: true,
+    search: true,
+    text: true,
+    adapt: fromTorrentDownloads,
+    mirrors: [{ url: (ctx) => withQuery(ctx, (q) => `https://www.torrentdownloads.pro/rss.xml?type=search&search=${q}`) }],
+  },
+  {
+    // Nyaa: o maior acervo de anime, inclusive filmes e dublagens.
+    name: 'Nyaa',
+    needsTitle: true,
+    search: true,
+    text: true,
+    adapt: fromNyaa,
+    mirrors: [{ url: (ctx) => withQuery(ctx, (q) => `https://nyaa.si/?page=rss&q=${q}&s=seeders&o=desc`) }],
+  },
 ]
 
 /** Under the host's 15s, with room left for the worker to post the answer back. */
@@ -428,16 +691,16 @@ function streamId(target) {
  * `streams` key at all. Null is what makes the caller try the bare path: an
  * empty `streams` array is an answer ("no sources"), a missing one is not.
  */
-async function fetchStreams(api, url, adapt) {
+async function fetchStreams(api, url, adapt, asText = false) {
   const response = await api.fetch(url)
   if (!response.ok) return null
   let body
   try {
-    body = await response.json()
+    body = asText ? await response.text() : await response.json()
   } catch {
     return null
   }
-  if (typeof body !== 'object' || body === null) return null
+  if (asText ? typeof body !== 'string' : typeof body !== 'object' || body === null) return null
   return adapt(body)
 }
 
@@ -472,8 +735,11 @@ async function ask(api, provider, mirror, ctx) {
   // Quem busca por texto (o indexador) devolve tudo com o nome da serie:
   // pacotes de outras temporadas, episodios vizinhos. So fica o que pode ser
   // o episodio pedido.
-  const fits = (provider.needsTitle || provider.textual) && ctx.type === 'series' ? (raw) => episodeFits(raw, ctx.id) : () => true
-  return all.filter((raw) => !isNotice(raw) && fits(raw)).slice(0, MAX_PER_PROVIDER)
+  const episode = (provider.needsTitle || provider.textual) && ctx.type === 'series' ? (raw) => episodeFits(raw, ctx.id) : () => true
+  // Busca livre por texto devolve tudo que parece: "Loki" traz o filme de 2011,
+  // "Spider-Man" traz os outros seis. Todas as palavras do titulo, ou nao serve.
+  const named = provider.search ? (raw) => titleFits(raw, ctx.title) : () => true
+  return all.filter((raw) => !isNotice(raw) && episode(raw) && named(raw)).slice(0, MAX_PER_PROVIDER)
 }
 
 /**
@@ -501,7 +767,7 @@ async function askRaw(api, provider, mirror, ctx) {
   const adapt = provider.adapt ? (body) => provider.adapt(body, ctx) : stremioStreams
   if (mirror.url) {
     const url = mirror.url(ctx)
-    return url === null ? [] : (await fetchStreams(api, url, adapt)) ?? []
+    return url === null ? [] : (await fetchStreams(api, url, adapt, provider.text === true)) ?? []
   }
   const bare = `${mirror.base}/stream/${ctx.type}/${ctx.id}.json`
   if (mirror.config) {
