@@ -26,7 +26,7 @@
 export const manifest = {
   id: 'juntos-torrent-sources',
   name: 'Fontes BR + Torrentio, TPB, TheRARBG, YTS, Nyaa e mais',
-  version: '4.7.0',
+  version: '4.8.0',
   // Every host this plugin may ever reach. The page compares the hostname of
   // each request against this list by exact equality, on the URL asked for and
   // again on the URL the answer came from, so a host added to PROVIDERS later
@@ -58,6 +58,7 @@ export const manifest = {
     'bt4gprx.com',
     'www.torrentdownloads.pro',
     'nyaa.si',
+    'tmdb.elfhosted.com',
   ],
   updateUrl: 'https://github.com/guilhepinheiro1701-create/juntos.lol-torrent',
 }
@@ -91,6 +92,19 @@ const TORRENTIO_WORLD_CONFIG = [
   'qualityfilter=scr,cam,unknown',
   'limit=20',
 ].join('|')
+
+/** Uma busca de dublados num site de busca por texto (`how`: 'pt', 'dual', 'dublado'). */
+function dubbedSearch(site, how, adapt, text, build) {
+  return {
+    name: `${site} · ${how === 'pt' ? 'Nome BR' : how === 'dual' ? 'Dual' : 'Dublado'}`,
+    needsTitle: true,
+    search: true,
+    dubbed: true,
+    text,
+    adapt,
+    mirrors: [{ url: (ctx) => { const q = dubbedQuery(ctx, how); return q === null ? null : build(encodeURIComponent(q)) } }],
+  }
+}
 
 /** A URL de busca com o texto ja codificado, ou null sem titulo. */
 const withQuery = (ctx, build) => {
@@ -158,6 +172,8 @@ const INDEXER_BASE = 'https://torrent-indexer.darklyn.org'
 
 /** Where a title comes from, since the app hands a plugin an IMDb id and nothing else. */
 const CINEMETA_BASE = 'https://v3-cinemeta.strem.io'
+/** O addon TMDB que o catalogo do site ja usa, pedindo o nome em portugues. */
+const TMDB_PT_BASE = `https://tmdb.elfhosted.com/${encodeURIComponent(JSON.stringify({ language: 'pt-BR' }))}`
 
 /**
  * The indexer searches by text, so the IMDb id has to become a title first.
@@ -170,6 +186,21 @@ async function lookupTitle(api, type, imdbId) {
     const meta = (await response.json())?.meta
     const name = typeof meta?.name === 'string' ? meta.name : ''
     return name === '' ? null : name
+  } catch {
+    return null
+  }
+}
+
+/**
+ * O nome em portugues ("Demolidor: Renascido", "Agatha Desde Sempre"): e com
+ * ele que os grupos brasileiros batizam os releases dublados.
+ */
+async function lookupTitlePt(api, type, imdbId) {
+  const response = await api.fetch(`${TMDB_PT_BASE}/meta/${type}/${imdbId}.json`)
+  if (!response.ok) return null
+  try {
+    const name = (await response.json())?.meta?.name
+    return typeof name === 'string' && name.trim() !== '' ? name.trim() : null
   } catch {
     return null
   }
@@ -254,6 +285,30 @@ export function searchText(ctx) {
 
 const words = (text) => String(text).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/['’]/g, '').split(/[^a-z0-9]+/).filter((word) => word !== '')
+
+const OTHER_DUB = /\b(lat(ino|am)?|hindi|tamil|telugu|spa(nish)?|esp(anol)?|castellano|ita(liano)?|fre(nch)?|vff|truefrench|rus(sian)?|kor(ean)?|ger(man)?|tur(kish)?|ukr|esubs?|msubs|cr|full4movies|hdhub4u|vegamovies|moviesmod|katmoviehd|toonshub|varyg|kitsune|erai[ -]raws)\b/i
+
+/** O release diz que tem audio em portugues? */
+export function looksDubbed(raw) {
+  const name = String(raw?.behaviorHints?.filename ?? raw?.title ?? '').split('\n')[0]
+  if (/dublad|nacional|pt[-._ ]?br|portugu|\bpor\b/i.test(name)) return true
+  return /\bdual\b/i.test(name.replace(/[._]/g, ' ')) && !OTHER_DUB.test(name.replace(/[._-]/g, ' '))
+}
+
+/** O nome em portugues e outro (senao a busca em portugues repetiria a em ingles). */
+export function ptDiffers(ctx) {
+  return ctx.titlePt !== '' && words(ctx.titlePt).join(' ') !== words(ctx.title).join(' ')
+}
+
+/**
+ * O texto de uma busca de dublados: `pt` usa o nome em portugues (null quando e
+ * igual ao ingles); senao o nome em ingles com um termo como "dual" no fim.
+ */
+export function dubbedQuery(ctx, how) {
+  if (how === 'pt') return ptDiffers(ctx) ? searchText({ ...ctx, title: ctx.titlePt }) : null
+  const base = searchText(ctx)
+  return base === null ? null : `${base} ${how}`
+}
 
 /** O nome do release tem todas as palavras do titulo? Sem titulo, nao ha como julgar. */
 export function titleFits(raw, title) {
@@ -630,6 +685,33 @@ const PROVIDERS = [
     adapt: fromTorrentDownloads,
     mirrors: [{ url: (ctx) => withQuery(ctx, (q) => `https://www.torrentdownloads.pro/rss.xml?type=search&search=${q}`) }],
   },
+  // Buscas so de dublados: os grupos brasileiros (COMANDO, SF, BiOMA, C76...)
+  // publicam no DHT com o nome em portugues ou com "DUAL" no nome, e o BT4G e
+  // o BitSearch indexam o DHT. Cada uma so devolve o que tem audio em portugues.
+  dubbedSearch('BT4G', 'pt', fromBt4g, true, (q) => `https://bt4gprx.com/search?q=${q}&page=rss&orderby=seeders`),
+  dubbedSearch('BT4G', 'dual', fromBt4g, true, (q) => `https://bt4gprx.com/search?q=${q}&page=rss&orderby=seeders`),
+  dubbedSearch('BT4G', 'dublado', fromBt4g, true, (q) => `https://bt4gprx.com/search?q=${q}&page=rss&orderby=seeders`),
+  dubbedSearch('BitSearch', 'pt', fromBitSearch, false, (q) => `https://bitsearch.eu/api/v1/search?q=${q}&sort=seeders`),
+  dubbedSearch('BitSearch', 'dual', fromBitSearch, false, (q) => `https://bitsearch.eu/api/v1/search?q=${q}&sort=seeders`),
+  dubbedSearch('BitSearch', 'dublado', fromBitSearch, false, (q) => `https://bitsearch.eu/api/v1/search?q=${q}&sort=seeders`),
+  dubbedSearch('Torrents-CSV', 'pt', fromTorrentsCsv, false, (q) => `https://torrents-csv.com/service/search?q=${q}&size=40`),
+  dubbedSearch('TorrentDownloads', 'pt', fromTorrentDownloads, true, (q) => `https://www.torrentdownloads.pro/rss.xml?type=search&search=${q}`),
+  dubbedSearch('TorrentDownloads', 'dual', fromTorrentDownloads, true, (q) => `https://www.torrentdownloads.pro/rss.xml?type=search&search=${q}`),
+  {
+    // Serie no TheRARBG com "dual": a busca por texto confere o IMDb de volta.
+    name: 'TheRARBG · Dublados',
+    types: ['series'],
+    textual: true,
+    needsTitle: true,
+    dubbed: true,
+    adapt: fromTheRarbg,
+    mirrors: [{
+      url: (ctx) => {
+        const q = dubbedQuery(ctx, 'dual')
+        return q === null || !/^tt\d+$/.test(ctx.imdb) ? null : `https://therarbg.com/get-posts/keywords:${encodeURIComponent(q)}/?format=json`
+      },
+    }],
+  },
   {
     // Nyaa: o maior acervo de anime, inclusive filmes e dublagens.
     name: 'Nyaa',
@@ -738,8 +820,11 @@ async function ask(api, provider, mirror, ctx) {
   const episode = (provider.needsTitle || provider.textual) && ctx.type === 'series' ? (raw) => episodeFits(raw, ctx.id) : () => true
   // Busca livre por texto devolve tudo que parece: "Loki" traz o filme de 2011,
   // "Spider-Man" traz os outros seis. Todas as palavras do titulo, ou nao serve.
-  const named = provider.search ? (raw) => titleFits(raw, ctx.title) : () => true
-  return all.filter((raw) => !isNotice(raw) && episode(raw) && named(raw)).slice(0, MAX_PER_PROVIDER)
+  const named = provider.search ? (raw) => titleFits(raw, ctx.title) || (ctx.titlePt !== '' && titleFits(raw, ctx.titlePt)) : () => true
+  // As buscas de dublados so devolvem o que e dublado: o nome em portugues ou
+  // a marca no release. "Dual" com espanhol latino, hindi etc. nao conta.
+  const dubbed = provider.dubbed ? (raw) => looksDubbed(raw) || (ptDiffers(ctx) && titleFits(raw, ctx.titlePt)) : () => true
+  return all.filter((raw) => !isNotice(raw) && episode(raw) && named(raw) && dubbed(raw)).slice(0, MAX_PER_PROVIDER)
 }
 
 /**
@@ -981,10 +1066,20 @@ export async function streams(target, api) {
   // The indexers search by text, and a plugin is handed an IMDb id and nothing
   // else. One lookup, before the fan-out, shared by every provider that needs
   // it — and only paid for when one of them is in play.
-  const title = asking.some((provider) => provider.needsTitle) && remaining() > 0
-    ? await withDeadline(lookupTitle(api, type, target.id), remaining())
-    : null
-  const ctx = { type, id, imdb: target.id, title: typeof title === 'string' ? title : '' }
+  // O nome em ingles (Cinemeta) e o em portugues (TMDB), juntos: um nao espera o outro.
+  const [title, titlePt] = asking.some((provider) => provider.needsTitle) && remaining() > 0
+    ? await Promise.all([
+      withDeadline(lookupTitle(api, type, target.id), remaining()),
+      asking.some((provider) => provider.dubbed) ? withDeadline(lookupTitlePt(api, type, target.id).catch(() => null), remaining()) : null,
+    ])
+    : [null, null]
+  const ctx = {
+    type,
+    id,
+    imdb: target.id,
+    title: typeof title === 'string' ? title : '',
+    titlePt: typeof titlePt === 'string' ? titlePt : '',
+  }
 
   const answers = await Promise.all(asking.map(async (provider) => {
     const found = await askProvider(api, provider, ctx, remaining)
