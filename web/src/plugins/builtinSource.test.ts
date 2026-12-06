@@ -108,6 +108,8 @@ const load = async () => await import('./builtin-source.js') as unknown as {
   fromTorrentDownloads: (text: string) => Rows
   fromNyaa: (text: string) => Rows
   release: (source: string, name: string, hash: string, seeds: unknown, bytes: unknown) => Stream | null
+  looksDubbed: (raw: unknown) => boolean
+  dubbedQuery: (ctx: unknown, how: string) => string | null
 }
 
 describe('fontes da 4.7 (TheRARBG, YTS, buscas por texto e RSS)', () => {
@@ -170,5 +172,27 @@ describe('fontes da 4.7 (TheRARBG, YTS, buscas por texto e RSS)', () => {
     // base32 de 20 bytes zero = 32 "A"
     expect(release('X', 'n', 'A'.repeat(32), 1, 1)?.infoHash).toBe('0'.repeat(40))
     expect(release('X', 'n', 'nao-e-hash', 1, 1)).toBeNull()
+  })
+})
+
+describe('buscas de dublados (4.8)', () => {
+  it('reconhece dublado em PT e descarta dual de outros idiomas', async () => {
+    const { looksDubbed } = await load()
+    const raw = (name: string) => ({ title: `${name}\n👤 3` })
+    expect(looksDubbed(raw('Loki.S01E01.1080p.WEB-DL.5.1.DUAL.COMANDO.TO'))).toBe(true)
+    expect(looksDubbed(raw('Thunderbolts.2025.1080p.WEBRip.Dublado.mkv'))).toBe(true)
+    expect(looksDubbed(raw('Filme 2024 Nacional 1080p'))).toBe(true)
+    expect(looksDubbed(raw('What.If.S01E01.2021.WEB-DL.1080p-Dual-Lat'))).toBe(false)
+    expect(looksDubbed(raw('Agatha.all.along.s01e01.720p.web-dl.dual.ddp5.1.atmos.h.264-Full4Movies.mkv'))).toBe(false)
+    expect(looksDubbed(raw('Loki.S01E01.1080p.WEB.h264'))).toBe(false)
+  })
+
+  it('busca pelo nome em portugues so quando ele difere do ingles', async () => {
+    const { dubbedQuery } = await load()
+    const ctx = { type: 'series', id: 'tt18923754:1:1', title: 'Daredevil: Born Again', titlePt: 'Demolidor: Renascido' }
+    expect(dubbedQuery(ctx, 'pt')).toBe('Demolidor: Renascido S01E01')
+    expect(dubbedQuery(ctx, 'dual')).toBe('Daredevil: Born Again S01E01 dual')
+    expect(dubbedQuery({ ...ctx, titlePt: 'Daredevil - Born Again' }, 'pt')).toBeNull()
+    expect(dubbedQuery({ ...ctx, titlePt: '' }, 'pt')).toBeNull()
   })
 })
