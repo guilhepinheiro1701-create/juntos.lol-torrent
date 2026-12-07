@@ -183,6 +183,7 @@ describe('buscas de dublados (4.8)', () => {
     expect(looksDubbed(raw('Thunderbolts.2025.1080p.WEBRip.Dublado.mkv'))).toBe(true)
     expect(looksDubbed(raw('Filme 2024 Nacional 1080p'))).toBe(true)
     expect(looksDubbed(raw('What.If.S01E01.2021.WEB-DL.1080p-Dual-Lat'))).toBe(false)
+    expect(looksDubbed(raw('Loki S01E04 Dual (2160p WEBRip x265 10bit DolbyAtmos) - [Musafirboy]'))).toBe(false)
     expect(looksDubbed(raw('Agatha.all.along.s01e01.720p.web-dl.dual.ddp5.1.atmos.h.264-Full4Movies.mkv'))).toBe(false)
     expect(looksDubbed(raw('Loki.S01E01.1080p.WEB.h264'))).toBe(false)
   })
