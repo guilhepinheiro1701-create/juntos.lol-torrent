@@ -722,6 +722,11 @@ func (o *RemuxOrchestrator) applyReport(ctx context.Context, run *RemuxRun, repo
 	if err != nil || current == nil || current.RunID != run.RunID {
 		return
 	}
+	// The worker keeps reporting a run it gave up on; the room already
+	// failed once, so later copies of that report change nothing.
+	if current.State == remux.RunFailed && report.State == remux.RunFailed {
+		return
+	}
 	current.State = report.State
 	current.ProducedMs = report.ProducedMs
 	current.UpdatedAt = time.Now()

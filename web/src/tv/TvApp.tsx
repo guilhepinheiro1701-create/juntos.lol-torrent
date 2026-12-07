@@ -30,7 +30,7 @@ type Section = 'search' | 'home' | 'continue' | 'movies' | 'series' | 'list' | '
 
 type Layer =
   | { kind: 'details'; item: CatalogMeta; back: HTMLElement | null }
-  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; badges: string[]; next?: { label: string; play: () => void }; restart: (positionMs: number) => void; back: HTMLElement | null }
+  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; badges: string[]; next?: { label: string; play: () => void }; restart: (positionMs: number) => void; sourceFailed?: () => void; back: HTMLElement | null }
   | { kind: 'trailer'; ytId: string; back: HTMLElement | null }
   /** Uma categoria ou produtora: as fileiras dela, com o destaque no topo. */
   | { kind: 'collection'; title: string; rows: RowDef[]; back: HTMLElement | null }
@@ -66,6 +66,8 @@ const STAGES: Record<StartStage, string> = {
 const pace = throttleRepeat(110)
 /** Uma sala que some logo depois de refeita nao e refeita para sempre. */
 const RESTART_EVERY_MS = 60_000
+/** Quantas fontes mortas a TV troca sozinha antes de mostrar o erro. */
+const MAX_SOURCE_RETRIES = 2
 
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
 
@@ -172,13 +174,13 @@ export function TvApp({ onSwitchProfile }: { onSwitchProfile?: () => void }) {
   const open = useCallback((item: CatalogMeta) => push({ kind: 'details', item }), [push])
 
   const lastRestart = useRef(-Infinity)
-  const play = useCallback((detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number, preferred?: TitlePick) => {
+  const play = useCallback((detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number, preferred?: TitlePick, avoid: string[] = []) => {
     const abort = new AbortController()
     const subtitle = video ? `T${video.season}:E${video.episode}${video.name ? ` · ${video.name}` : ''}` : undefined
     const backdrop = backdropOf(detail)
     setStarting({ title: detail.name, subtitle, backdrop, stage: 'search', abort })
-    startTitle(detail, video, abort.signal, (stage, info) => setStarting((now) => (now && now.abort === abort ? { ...now, stage, info } : now)), resumeAtMs, preferred)
-      .then(({ roomId, badges }) => {
+    startTitle(detail, video, abort.signal, (stage, info) => setStarting((now) => (now && now.abort === abort ? { ...now, stage, info } : now)), resumeAtMs, preferred, avoid)
+      .then(({ roomId, badges, infoHash }) => {
         if (abort.signal.aborted) return
         setStarting(null)
         const following = video ? nextEpisode(detail, video) : undefined
@@ -202,7 +204,13 @@ export function TvApp({ onSwitchProfile }: { onSwitchProfile?: () => void }) {
           popRef.current()
           window.setTimeout(() => playRef.current(detail, video, positionMs, pick), 50)
         }
-        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop, badges, next, restart })
+        // A fonte morreu antes de o filme comecar: outra, ate duas vezes.
+        const sourceFailed = avoid.length < MAX_SOURCE_RETRIES && infoHash !== '' ? () => {
+          popRef.current()
+          say('Essa fonte não entregou o vídeo. Tentando outra…')
+          window.setTimeout(() => playRef.current(detail, video, resumeAtMs, undefined, [...avoid, infoHash]), 50)
+        } : undefined
+        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop, badges, next, restart, sourceFailed })
       }, (error: unknown) => {
         if (abort.signal.aborted) return
         console.error('tv start failed', error)
@@ -415,7 +423,7 @@ export function TvApp({ onSwitchProfile }: { onSwitchProfile?: () => void }) {
         }
         return (
           <div key={key} className="tv-layer">
-            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} badges={layer.badges} next={layer.next} onRestart={layer.restart} onExit={pop} />
+            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} badges={layer.badges} next={layer.next} onRestart={layer.restart} onSourceFailed={layer.sourceFailed} onExit={pop} />
           </div>
         )
       })}

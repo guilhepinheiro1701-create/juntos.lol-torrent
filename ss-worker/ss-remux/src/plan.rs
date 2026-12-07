@@ -155,7 +155,12 @@ fn audio_action(codec: &str, channels: u32) -> anyhow::Result<AudioAction> {
     }
     match codec {
         "aac" => Ok(AudioAction::Copy),
-        "ac3" | "eac3" | "dts" | "dca" | "opus" | "flac" | "mp3" | "vorbis" => Ok(AudioAction::ConvertAac { bitrate: aac_bitrate(channels) }),
+        // TrueHD (o "Atmos" dos Blu-ray), PCM e companhia: o FFmpeg decodifica
+        // todos, e o AAC e o que toca em qualquer navegador e TV.
+        "ac3" | "eac3" | "dts" | "dca" | "opus" | "flac" | "mp3" | "vorbis" | "truehd" | "mlp" | "alac" | "mp2" | "wmav2"
+        | "pcm_s16le" | "pcm_s16be" | "pcm_s24le" | "pcm_s24be" | "pcm_s32le" | "pcm_f32le" | "pcm_bluray" | "pcm_dvd" => {
+            Ok(AudioAction::ConvertAac { bitrate: aac_bitrate(channels) })
+        }
         other => bail!("audio codec {other:?} has no matrix entry"),
     }
 }
@@ -243,6 +248,7 @@ pub fn plan_streams(probe_json: &str) -> anyhow::Result<SourcePlan> {
     let mut video_rate = None;
     let mut audios = Vec::new();
     let mut audio_index = 0usize;
+    let mut audio_refused: Option<anyhow::Error> = None;
     let mut subtitles = Vec::new();
     let mut subtitle_index = 0usize;
     let mut bitmap_subtitles = 0usize;
@@ -277,7 +283,17 @@ pub fn plan_streams(probe_json: &str) -> anyhow::Result<SourcePlan> {
             Some("audio") => {
                 let codec = stream.codec_name.clone().unwrap_or_default();
                 let channels = stream.channels.unwrap_or(0);
-                let action = audio_action(&codec, channels)?;
+                // Uma faixa que nao da para tocar (comentario num formato
+                // estranho, 10 canais) fica de fora; o filme so falha se
+                // nenhuma der.
+                let action = match audio_action(&codec, channels) {
+                    Ok(action) => action,
+                    Err(err) => {
+                        audio_refused.get_or_insert(err);
+                        audio_index += 1;
+                        continue;
+                    }
+                };
                 audios.push(AudioTrack {
                     input_file: 0,
                     input_index: audio_index,
@@ -325,6 +341,11 @@ pub fn plan_streams(probe_json: &str) -> anyhow::Result<SourcePlan> {
         }
     }
     let video_codec = video_codec.context("no video stream")?;
+    if audios.is_empty() {
+        if let Some(err) = audio_refused {
+            return Err(err);
+        }
+    }
     if duration_ms == 0 {
         bail!("source reports no usable duration");
     }
@@ -577,10 +598,26 @@ mod tests {
     fn refuses_unlisted_codecs_clearly() {
         let mpeg2 = PROBE.replace("h264", "mpeg2video");
         assert!(plan_streams(&mpeg2).unwrap_err().to_string().contains("matrix"));
-        let truehd = PROBE.replace("\"ac3\"", "\"truehd\"");
-        assert!(plan_streams(&truehd).unwrap_err().to_string().contains("matrix"));
-        let wide = PROBE.replace("\"channels\":6", "\"channels\":10");
+        let wide = PROBE.replace("\"channels\":6", "\"channels\":10").replace("\"channels\":2", "\"channels\":10");
         assert!(plan_streams(&wide).unwrap_err().to_string().contains("channels"));
+    }
+
+    #[test]
+    fn truehd_becomes_aac_and_an_unplayable_track_is_left_out() {
+        let truehd = PROBE.replace("\"ac3\"", "\"truehd\"").replace("\"channels\":6", "\"channels\":8");
+        let plan = plan_streams(&truehd).unwrap();
+        assert_eq!(plan.audios[1].action, AudioAction::ConvertAac { bitrate: 448_000 });
+
+        // Uma faixa desconhecida sai; as outras ficam, com o indice certo.
+        let odd = PROBE.replace("\"aac\"", "\"cook\"");
+        let plan = plan_streams(&odd).unwrap();
+        assert_eq!(plan.audios.len(), 1);
+        assert_eq!(plan.audios[0].language, "por");
+        assert_eq!(plan.audios[0].input_index, 1);
+
+        // Nenhuma faixa que toque: o erro de verdade, nao um filme mudo.
+        let none = odd.replace("\"ac3\"", "\"cook\"");
+        assert!(plan_streams(&none).unwrap_err().to_string().contains("matrix"));
     }
 
     #[test]

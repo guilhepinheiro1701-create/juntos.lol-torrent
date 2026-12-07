@@ -124,7 +124,9 @@ export async function startTitle(
   onStage: (stage: StartStage, info?: string) => void,
   resumeAtMs = 0,
   preferred?: TitlePick,
-): Promise<{ roomId: string; badges: string[] }> {
+  /** Fontes que ja falharam nesta tentativa de assistir: ficam de fora. */
+  avoid: readonly string[] = [],
+): Promise<{ roomId: string; badges: string[]; infoHash: string }> {
   const target = targetFor(detail, video)
   releaseTvRooms()
   const settings = readTvSettings()
@@ -145,7 +147,8 @@ export async function startTitle(
   // episodio tem outro corte (abertura, creditos, ritmo): so a mesma volta no
   // quadro exato. E o worker costuma ainda ter os pedacos dela no disco.
   // Menos quando ela foi guardada como dublada por engano (dual hindi/ingles).
-  const same = preferred && preferred.stream.location.kind === 'torrent'
+  const avoided = (stream: CatalogStream) => stream.location.kind === 'torrent' && avoid.includes(stream.location.infoHash.toLowerCase())
+  const same = preferred && preferred.stream.location.kind === 'torrent' && !avoided(preferred.stream)
     && !(settings.language === 'dubbed' && wronglyDubbed(preferred.stream))
     && preferred.target.season === target.season && preferred.target.episode === target.episode
   if (same && preferred) {
@@ -166,7 +169,7 @@ export async function startTitle(
     if (signal.aborted) throw new DOMException('cancelled', 'AbortError')
     const live = await fetchSwarmHealth(found, signal).catch(() => undefined)
     const ranked = rankStreams(found, settings.quality, settings.language, true, live)
-    const queue = raceQueue(ranked, live).filter((stream) => stream.location.kind === 'torrent')
+    const queue = raceQueue(ranked, live).filter((stream) => stream.location.kind === 'torrent' && !avoided(stream))
     if (queue.length === 0) throw new NoSourcesError()
 
     // O idioma e a qualidade das configuracoes disputam antes dos outros.
@@ -204,7 +207,8 @@ export async function startTitle(
   }
   rememberStart(room.roomID, used, resumeAtMs)
   rememberTvRoom(room.roomID)
-  return { roomId: room.roomID, badges: badgesFor(used.stream) }
+  const infoHash = used.stream.location.kind === 'torrent' ? used.stream.location.infoHash.toLowerCase() : ''
+  return { roomId: room.roomID, badges: badgesFor(used.stream), infoHash }
 }
 
 /** Marcada como dublada so por dizer "dual", antes de isForeignDual existir. */

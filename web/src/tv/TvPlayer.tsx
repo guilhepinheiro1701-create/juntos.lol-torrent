@@ -26,10 +26,15 @@ interface TvPlayerProps {
   next?: { label: string; play: () => void }
   /** A sala nao existe mais: abre outra, a partir deste ponto do filme. */
   onRestart: (positionMs: number) => void
+  /** A fonte nao entregou o filme antes de ele comecar: tentar outra. */
+  onSourceFailed?: () => void
   onExit: () => void
 }
 
 const POLL_MS = 2_000
+/** Sem um byte do torrent neste tempo, a fonte esta morta (o servidor so
+ * desistiria depois de tres tentativas de um minuto cada). */
+const DEAD_SOURCE_MS = 75_000
 const POLL_TIMEOUT_MS = 8_000
 const REPORT_MS = 5_000
 const OVERLAY_MS = 5_000
@@ -39,6 +44,20 @@ const SCRUB_COMMIT_MS = 850
 const NEXT_COUNTDOWN_S = 10
 /** Quanto do video pesado ja assistido fica guardado na TV. */
 const HEAVY_BACK_BUFFER_S = 6
+
+/** Preparando ha muito tempo sem ter recebido nada do torrent. */
+export function deadSource(info: Pick<RoomInfo, 'status' | 'preparation'>, elapsedMs: number): boolean {
+  if (info.status === 'ready' || elapsedMs < DEAD_SOURCE_MS) return false
+  const swarm = info.preparation?.swarm
+  return (swarm?.haveBytes ?? 0) === 0 && (swarm?.downSpeed ?? 0) === 0
+}
+
+/** O que o servidor diz em ingles, dito para quem esta no sofa. */
+function roomFailure(message: string | undefined): string {
+  if (!message) return 'Não foi possível preparar este título.'
+  if (/remux failed|ffprobe|stalled/i.test(message)) return 'Esta fonte não entregou o vídeo. Tente outra versão.'
+  return message
+}
 
 function safeLanguage(language: string): string {
   return language && language.length <= 35 && /^[A-Za-z0-9_-]+$/.test(language) ? language : 'und'
@@ -50,7 +69,7 @@ function languageLabel(language: string, title: string, index: number): string {
   return names[language.toLowerCase()] ?? (language && language !== 'und' ? language.toUpperCase() : `Faixa ${index + 1}`)
 }
 
-export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next, onRestart, onExit }: TvPlayerProps) {
+export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next, onRestart, onSourceFailed, onExit }: TvPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const [room, setRoom] = useState<RoomInfo | null>(null)
@@ -101,6 +120,7 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
     let stop = false
     let timer = 0
     let misses = 0
+    const openedAt = performance.now()
     const poll = async () => {
       // Sem limite, um pedido preso na rede que caiu seguraria todos os outros.
       const abort = new AbortController()
@@ -112,7 +132,8 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
           const info = await response.json() as RoomInfo
           if (!stop) {
             setRoom(info)
-            if (info.status === 'failed' || info.status === 'error') setFailed(info.errorMessage || 'Não foi possível preparar este título.')
+            if (info.status === 'failed' || info.status === 'error') setFailed(roomFailure(info.errorMessage))
+            else if (deadSource(info, performance.now() - openedAt)) setFailed(roomFailure('stalled'))
           }
         }
         misses = 0
@@ -134,6 +155,15 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   }), [roomId])
 
   const ready = room?.status === 'ready'
+  // Falhou antes de o filme ficar pronto: a fonte (enxame morto, arquivo que
+  // nao converte) e o problema, nao o titulo. Outra fonte, sem a pessoa agir.
+  const everReadyRef = useRef(false)
+  if (ready) everReadyRef.current = true
+  const sourceFailedRef = useRef(onSourceFailed)
+  sourceFailedRef.current = onSourceFailed
+  useEffect(() => {
+    if (failed && !everReadyRef.current) sourceFailedRef.current?.()
+  }, [failed])
   const regions = room?.mediaRegions && room.mediaRegions.length > 0 ? room.mediaRegions : null
   const region = regions?.find((r) => r.n === regionN) ?? null
   const offsetMs = region ? region.startMs : (room?.mediaOffsetMs ?? 0)
@@ -264,7 +294,12 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
         if (data.frag.type === 'main') statsRef.current.fragment(total, loading.end - loading.first)
       })
       hls.on(HlsClass.Events.ERROR, (_event, data) => {
-        if (data.details === HlsClass.ErrorDetails.BUFFER_FULL_ERROR) statsRef.current.noteBufferFull()
+        if (data.details === HlsClass.ErrorDetails.BUFFER_FULL_ERROR) {
+          statsRef.current.noteBufferFull()
+          // A memoria do video da TV encheu (1080p de taxa alta tambem
+          // enche): o ja assistido sai para o que vem pela frente caber.
+          if (!bigRef.current) lighten()
+        }
         if (!data.fatal) return
         const again = () => { if (!disposed) { wantRef.current = absRef.current(); setRebuild((n) => n + 1) } }
         if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR) {
