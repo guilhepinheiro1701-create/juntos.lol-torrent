@@ -26,7 +26,7 @@
 export const manifest = {
   id: 'juntos-torrent-sources',
   name: 'Fontes BR + Torrentio, TPB, TheRARBG, YTS, Nyaa e mais',
-  version: '4.8.0',
+  version: '4.8.1',
   // Every host this plugin may ever reach. The page compares the hostname of
   // each request against this list by exact equality, on the URL asked for and
   // again on the URL the answer came from, so a host added to PROVIDERS later
@@ -286,7 +286,7 @@ export function searchText(ctx) {
 const words = (text) => String(text).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/['’]/g, '').split(/[^a-z0-9]+/).filter((word) => word !== '')
 
-const OTHER_DUB = /\b(lat(ino|am)?|hindi|tamil|telugu|spa(nish)?|esp(anol)?|castellano|ita(liano)?|fre(nch)?|vff|truefrench|rus(sian)?|kor(ean)?|ger(man)?|tur(kish)?|ukr|esubs?|msubs|cr|full4movies|hdhub4u|vegamovies|moviesmod|katmoviehd|toonshub|varyg|kitsune|erai[ -]raws)\b/i
+const OTHER_DUB = /\b(lat(ino|am)?|hindi|tamil|telugu|spa(nish)?|esp(anol)?|castellano|ita(liano)?|fre(nch)?|vff|truefrench|rus(sian)?|kor(ean)?|ger(man)?|tur(kish)?|ukr|esubs?|msubs|cr|full4movies|hdhub4u|vegamovies|moviesmod|katmoviehd|musafirboy|toonshub|varyg|kitsune|erai[ -]raws)\b/i
 
 /** O release diz que tem audio em portugues? */
 export function looksDubbed(raw) {
