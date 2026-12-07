@@ -196,3 +196,23 @@ describe('buscas de dublados (4.8)', () => {
     expect(dubbedQuery({ ...ctx, titlePt: '' }, 'pt')).toBeNull()
   })
 })
+
+describe('buscas do catalogo Disney+ (4.9)', () => {
+  it('monta as buscas por nome BR, pela serie inteira e pelo pacote da temporada', async () => {
+    const { dubbedQuery } = await load()
+    const serie = { type: 'series', id: 'tt8111088:2:3', title: 'The Mandalorian', titlePt: 'O Mandaloriano' }
+    expect(dubbedQuery(serie, 'pt-title')).toBe('O Mandaloriano')
+    expect(dubbedQuery(serie, 'title-dublado')).toBe('The Mandalorian dublado')
+    expect(dubbedQuery(serie, 'season-dual')).toBe('The Mandalorian S02 dual')
+    const filme = { type: 'movie', id: 'tt22022452', title: 'Inside Out 2', titlePt: 'Divertida Mente 2' }
+    expect(dubbedQuery(filme, 'season-dual')).toBeNull()
+    expect(dubbedQuery(filme, 'title-dual')).toBe('Inside Out 2 dual')
+    expect(dubbedQuery({ ...filme, titlePt: 'Inside Out 2' }, 'pt-title')).toBeNull()
+  })
+
+  it('le a resposta inteira do apibay', async () => {
+    const m = await import('./builtin-source.js') as unknown as { fromPirateBayList: (body: unknown) => Array<{ infoHash: string }> | null }
+    expect(m.fromPirateBayList([{ id: '1', name: 'O Mandaloriano S01 DUAL', info_hash: 'c'.repeat(40), seeders: '3', size: '10' }])?.[0].infoHash).toBe('c'.repeat(40))
+    expect(m.fromPirateBayList({})).toBeNull()
+  })
+})

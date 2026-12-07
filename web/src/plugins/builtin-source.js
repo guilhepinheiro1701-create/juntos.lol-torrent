@@ -26,7 +26,7 @@
 export const manifest = {
   id: 'juntos-torrent-sources',
   name: 'Fontes BR + Torrentio, TPB, TheRARBG, YTS, Nyaa e mais',
-  version: '4.8.0',
+  version: '4.9.0',
   // Every host this plugin may ever reach. The page compares the hostname of
   // each request against this list by exact equality, on the URL asked for and
   // again on the URL the answer came from, so a host added to PROVIDERS later
@@ -96,7 +96,7 @@ const TORRENTIO_WORLD_CONFIG = [
 /** Uma busca de dublados num site de busca por texto (`how`: 'pt', 'dual', 'dublado'). */
 function dubbedSearch(site, how, adapt, text, build) {
   return {
-    name: `${site} · ${how === 'pt' ? 'Nome BR' : how === 'dual' ? 'Dual' : 'Dublado'}`,
+    name: `${site} · ${DUBBED_LABELS[how] ?? how}`,
     needsTitle: true,
     search: true,
     dubbed: true,
@@ -259,6 +259,9 @@ export function fromPirateBay(raw) {
   return { name: 'TPB', title: `${name}\n${stats.join(' ')}`, infoHash: hash.toLowerCase(), behaviorHints: { filename: name } }
 }
 
+/** A resposta inteira do apibay (um array de linhas). */
+export const fromPirateBayList = (body) => (Array.isArray(body) ? body.map(fromPirateBay).filter((s) => s !== null) : null)
+
 /** Uma linha do EZTV, so se for o episodio pedido (ele manda a serie inteira). */
 export function fromEztv(raw, ctx) {
   if (typeof raw !== 'object' || raw === null) return null
@@ -306,8 +309,24 @@ export function ptDiffers(ctx) {
  */
 export function dubbedQuery(ctx, how) {
   if (how === 'pt') return ptDiffers(ctx) ? searchText({ ...ctx, title: ctx.titlePt }) : null
+  // So o nome em portugues, sem episodio: os sites que nao acham "S01E01"
+  // num pacote "S01E01-02" ou "1ª Temporada" acham pelo nome.
+  if (how === 'pt-title') return ptDiffers(ctx) ? ctx.titlePt : null
+  if (ctx.title === '') return null
+  // O nome com o termo e sem episodio: a serie inteira (o filtro de episodio
+  // fica com o pedido e com os pacotes da temporada certa).
+  if (how === 'title-dual' || how === 'title-dublado') return `${ctx.title} ${how.slice(6)}`
+  if (how === 'season-dual') {
+    const season = Number(String(ctx.id).split(':')[1])
+    return ctx.type === 'series' && Number.isFinite(season) ? `${ctx.title} S${String(season).padStart(2, '0')} dual` : null
+  }
   const base = searchText(ctx)
   return base === null ? null : `${base} ${how}`
+}
+
+const DUBBED_LABELS = {
+  pt: 'Nome BR', 'pt-title': 'Nome BR', dual: 'Dual', dublado: 'Dublado',
+  'title-dual': 'Dual', 'title-dublado': 'Dublado', 'season-dual': 'Temporada Dual',
 }
 
 /** O nome do release tem todas as palavras do titulo? Sem titulo, nao ha como julgar. */
@@ -697,6 +716,31 @@ const PROVIDERS = [
   dubbedSearch('Torrents-CSV', 'pt', fromTorrentsCsv, false, (q) => `https://torrents-csv.com/service/search?q=${q}&size=40`),
   dubbedSearch('TorrentDownloads', 'pt', fromTorrentDownloads, true, (q) => `https://www.torrentdownloads.pro/rss.xml?type=search&search=${q}`),
   dubbedSearch('TorrentDownloads', 'dual', fromTorrentDownloads, true, (q) => `https://www.torrentdownloads.pro/rss.xml?type=search&search=${q}`),
+  // Catalogo Disney+ (animacoes, Star Wars, series): os grupos brasileiros
+  // sobem no The Pirate Bay com o nome em portugues ou com "Dublado", e as
+  // series saem em pacotes de temporada ("S01 DUAL"), que a busca por
+  // episodio nao acha.
+  dubbedSearch('The Pirate Bay', 'pt-title', fromPirateBayList, false, (q) => `https://apibay.org/q.php?q=${q}`),
+  dubbedSearch('The Pirate Bay', 'title-dublado', fromPirateBayList, false, (q) => `https://apibay.org/q.php?q=${q}`),
+  dubbedSearch('The Pirate Bay', 'title-dual', fromPirateBayList, false, (q) => `https://apibay.org/q.php?q=${q}`),
+  dubbedSearch('BT4G', 'season-dual', fromBt4g, true, (q) => `https://bt4gprx.com/search?q=${q}&page=rss&orderby=seeders`),
+  dubbedSearch('BitSearch', 'season-dual', fromBitSearch, false, (q) => `https://bitsearch.eu/api/v1/search?q=${q}&sort=seeders`),
+  // So serie: no filme seria a mesma busca de 'dublado' la em cima.
+  { ...dubbedSearch('BT4G', 'title-dublado', fromBt4g, true, (q) => `https://bt4gprx.com/search?q=${q}&page=rss&orderby=seeders`), types: ['series'] },
+  {
+    // TheRARBG pelo nome em portugues ("O Mandaloriano"), conferindo o IMDb.
+    name: 'TheRARBG · Nome BR',
+    textual: true,
+    needsTitle: true,
+    dubbed: true,
+    adapt: fromTheRarbg,
+    mirrors: [{
+      url: (ctx) => {
+        const q = dubbedQuery(ctx, 'pt')
+        return q === null || !/^tt\d+$/.test(ctx.imdb) ? null : `https://therarbg.com/get-posts/keywords:${encodeURIComponent(q)}/?format=json`
+      },
+    }],
+  },
   {
     // Serie no TheRARBG com "dual": a busca por texto confere o IMDb de volta.
     name: 'TheRARBG · Dublados',
