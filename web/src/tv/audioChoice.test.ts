@@ -42,6 +42,8 @@ describe('isFalseDub', () => {
   it('trusts the badge when Portuguese is there or a track has no language', () => {
     expect(isFalseDub(['Dublado · Dual'], [{ name: '', lang: 'por' }, { name: '', lang: 'eng' }])).toBe(false)
     expect(isFalseDub(['Dublado · Dual'], [{ name: '', lang: 'und' }, { name: '', lang: 'eng' }])).toBe(false)
+    expect(isFalseDub(['Dublado · Dual'], [{ name: '', lang: 'spa' }, { name: '', lang: 'und' }])).toBe(true)
+    expect(isFalseDub(['Dublado · Dual'], [{ name: 'Português', lang: 'und' }, { name: '', lang: 'spa' }])).toBe(false)
     expect(isFalseDub(['Áudio original'], [{ name: '', lang: 'eng' }])).toBe(false)
     expect(isFalseDub(['Dublado'], [])).toBe(false)
   })

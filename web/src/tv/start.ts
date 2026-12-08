@@ -236,7 +236,9 @@ function wronglyDubbed(stream: CatalogStream): boolean {
   const fileName = stream.location.kind === 'torrent' ? stream.location.fileName : ''
   // Guardada antes de o nome ser entendido ("Dual-Lat" era espanhol), a
   // versao pode vir marcada como brasileira junto com a bandeira de verdade.
-  return stream.languages.includes('🇧🇷') && isForeignDual(`${stream.label} ${fileName}`)
+  // O 🇧🇷 pode ter sido posto aqui mesmo; as outras bandeiras sao da fonte.
+  const flags = stream.languages.filter((flag) => flag !== '🇧🇷')
+  return stream.languages.includes('🇧🇷') && isForeignDual(`${stream.label} ${fileName}`, flags)
 }
 
 /** Uma fonte em poucas palavras, para a tela de abertura. */

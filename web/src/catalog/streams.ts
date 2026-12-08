@@ -86,17 +86,24 @@ const RELEASE_TAGS_START = /(?:^|[^a-z0-9])(?:(?:19|20)\d\d|\d{3,4}p|s\d\d(?:e\d
  * do mundo usa a mesma palavra ("Dual Audio [Hindi + English]"). Se o release
  * diz outros idiomas e nenhum é o português, não é dublado. Só vale o que vem
  * depois do ano ou da resolução: "The Italian Job" é o nome do filme.
+ *
+ * As bandeiras que a fonte põe também contam: "Dual Audio / 🇪🇸" é espanhol,
+ * mesmo com o nome dizendo só "Dual". Inglês é o original e não decide nada.
  */
-export function isForeignDual(text: string): boolean {
+export function isForeignDual(text: string, flags: readonly string[] = []): boolean {
   if (!DUAL_MARKER.test(text) || PT_BR_MARKERS.test(text) || NAMES_PORTUGUESE.test(text)) return false
   const tags = RELEASE_TAGS_START.exec(text)
-  return NAMES_OTHER_DUB.test(tags ? text.slice(tags.index) : text)
+  if (NAMES_OTHER_DUB.test(tags ? text.slice(tags.index) : text)) return true
+  return !flags.some((flag) => PORTUGUESE_FLAGS.includes(flag)) && flags.some((flag) => !ORIGINAL_FLAGS.includes(flag))
 }
 
-function looksPortuguese(label: string, fileName: string): boolean {
+const PORTUGUESE_FLAGS = ['🇧🇷', '🇵🇹']
+const ORIGINAL_FLAGS = ['🇬🇧', '🇺🇸']
+
+function looksPortuguese(label: string, fileName: string, flags: readonly string[]): boolean {
   if (PT_BR_MARKERS.test(label)) return true
   // O nome do arquivo às vezes diz os idiomas que o título cortou.
-  return DUAL_MARKER.test(label) && !isForeignDual(`${label} ${fileName}`)
+  return DUAL_MARKER.test(label) && !isForeignDual(`${label} ${fileName}`, flags)
 }
 
 export function parseStreamTitle(title: string, fileName = ''): { label: string; seeders: number | null; size: string; source: string; languages: string[] } {
@@ -108,7 +115,7 @@ export function parseStreamTitle(title: string, fileName = ''): { label: string;
   const source = /⚙️\s*(.+?)\s*$/.exec(statsLine)
   const label = lines.filter((line) => line !== statsLine && !languageLines.includes(line) && line.trim() !== '').join(' ')
   const languages = [...new Set(languageLines.flatMap((line) => line.match(FLAG_PATTERN) ?? []))]
-  if (looksPortuguese(label, fileName) && !languages.includes('🇧🇷')) languages.push('🇧🇷')
+  if (looksPortuguese(label, fileName, languages) && !languages.includes('🇧🇷')) languages.push('🇧🇷')
   return {
     label,
     seeders: seeders ? Number(seeders[1]) : null,

@@ -24,10 +24,17 @@ export function chooseAudio(tracks: AudioChoice[], current: number, preferOrigin
   return current
 }
 
-/** Dizia ser dublada, e as faixas (todas com idioma) mostram que nao e. */
+/**
+ * Dizia ser dublada, e as faixas mostram que nao e: todas com idioma e
+ * nenhuma em portugues, ou nenhuma em portugues e uma num terceiro idioma
+ * (espanhol, hindi...) ao lado de uma sem nome, que entao e o original.
+ */
 export function isFalseDub(badges: string[], tracks: AudioChoice[]): boolean {
-  return badges.some((badge) => badge.startsWith('Dublado'))
-    && honestBadges(badges, tracks).every((badge) => !badge.startsWith('Dublado'))
+  if (!badges.some((badge) => badge.startsWith('Dublado'))) return false
+  if (honestBadges(badges, tracks).every((badge) => !badge.startsWith('Dublado'))) return true
+  const known = (track: AudioChoice) => !!track.lang && track.lang !== 'und'
+  return !tracks.some((track) => isPortuguese(track.lang ?? '', track.name))
+    && tracks.some((track) => known(track) && !isEnglish(track))
 }
 
 /**

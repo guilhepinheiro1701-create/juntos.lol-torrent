@@ -35,6 +35,10 @@ describe('parseStreamTitle', () => {
     // O titulo corta os idiomas, mas o nome do arquivo os diz.
     const [stream] = parseStreams({ streams: [{ title: 'Movie 2026 2160p Dual Audio', infoHash: 'a'.repeat(40), behaviorHints: { filename: 'Movie (2026) Dual Audio [Hindi + English].mkv' } }] }, 'p')
     expect(stream.languages).toEqual([])
+    // A bandeira da fonte diz o idioma que o nome nao diz.
+    expect(parseStreamTitle('Loki.S2.2023.COMPLETE.1080p.WEBRip.x264.Dual.YG\nS02E02.mkv\n👤 8 💾 1.04 GB ⚙️ 1337x\nDual Audio / 🇪🇸').languages).toEqual(['🇪🇸'])
+    expect(parseStreamTitle('Loki.S02E02.1080p.WEB-DL.DUAL.5.1\n👤 31 💾 1.11 GB ⚙️ Comando\nDual Audio / 🇬🇧 / 🇵🇹').languages).toContain('🇧🇷')
+    expect(parseStreamTitle('Serie.S01E01.1080p.WEB-DL.DUAL\n👤 3 💾 1 GB ⚙️ x\n🇬🇧').languages).toContain('🇧🇷')
     // Uma bandeira dita pela fonte continua valendo.
     expect(parseStreamTitle('Movie 2026 Dual Audio Hindi\n👤 5 💾 2 GB ⚙️ x\n🇧🇷').languages).toEqual(['🇧🇷'])
   })
