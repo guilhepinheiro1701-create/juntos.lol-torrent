@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chooseAudio, honestBadges } from './audioChoice'
+import { chooseAudio, honestBadges, isFalseDub } from './audioChoice'
 
 const hindi = { name: 'audio_0', lang: 'hin' }
 const english = { name: 'audio_1', lang: 'eng' }
@@ -32,5 +32,17 @@ describe('honestBadges', () => {
     expect(honestBadges(['Dublado'], [english, portuguese])).toEqual(['Dublado'])
     expect(honestBadges(['Dublado'], [english, { lang: 'und' }])).toEqual(['Dublado'])
     expect(honestBadges(['Dublado'], [])).toEqual(['Dublado'])
+  })
+})
+
+describe('isFalseDub', () => {
+  it('catches a dub badge with only foreign tracks', () => {
+    expect(isFalseDub(['4K', 'Dublado · Dual'], [{ name: '', lang: 'hin' }, { name: '', lang: 'eng' }])).toBe(true)
+  })
+  it('trusts the badge when Portuguese is there or a track has no language', () => {
+    expect(isFalseDub(['Dublado · Dual'], [{ name: '', lang: 'por' }, { name: '', lang: 'eng' }])).toBe(false)
+    expect(isFalseDub(['Dublado · Dual'], [{ name: '', lang: 'und' }, { name: '', lang: 'eng' }])).toBe(false)
+    expect(isFalseDub(['Áudio original'], [{ name: '', lang: 'eng' }])).toBe(false)
+    expect(isFalseDub(['Dublado'], [])).toBe(false)
   })
 })

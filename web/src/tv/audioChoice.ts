@@ -24,6 +24,12 @@ export function chooseAudio(tracks: AudioChoice[], current: number, preferOrigin
   return current
 }
 
+/** Dizia ser dublada, e as faixas (todas com idioma) mostram que nao e. */
+export function isFalseDub(badges: string[], tracks: AudioChoice[]): boolean {
+  return badges.some((badge) => badge.startsWith('Dublado'))
+    && honestBadges(badges, tracks).every((badge) => !badge.startsWith('Dublado'))
+}
+
 /**
  * O selo vem do nome do torrent; as faixas dizem a verdade. So corrige quando
  * todas tem idioma: uma faixa sem nome pode muito bem ser o portugues.

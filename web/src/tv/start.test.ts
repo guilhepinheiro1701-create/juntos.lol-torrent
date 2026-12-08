@@ -22,7 +22,7 @@ vi.mock('../pages/raceOpen', () => ({
   raceOpen: (...args: unknown[]) => raceOpen(...args),
 }))
 
-const { startTitle } = await import('./start')
+const { rememberFalseDub, startTitle } = await import('./start')
 
 describe('startTitle', () => {
   beforeEach(() => {
@@ -43,5 +43,16 @@ describe('startTitle', () => {
     expect(second.infoHash).not.toBe(first.infoHash)
     const raced = raceOpen.mock.calls.at(-1)?.[0] as Array<{ stream: { location: { infoHash: string } } }>
     expect(raced.map((pick) => pick.stream.location.infoHash)).not.toContain(first.infoHash)
+  })
+  it('skips a remembered false dub only for people who want dubbed', async () => {
+    const detail = { id: 'tt1', imdbId: 'tt1', type: 'series', name: 'Serie', videos: [] } as never
+    const video = { season: 1, episode: 1 } as never
+    const first = await startTitle(detail, video, new AbortController().signal, () => undefined)
+    rememberFalseDub(first.infoHash)
+    const again = await startTitle(detail, video, new AbortController().signal, () => undefined)
+    expect(again.infoHash).not.toBe(first.infoHash)
+    localStorage.setItem('ss.tv.settings.v1', JSON.stringify({ language: 'original' }))
+    const original = await startTitle(detail, video, new AbortController().signal, () => undefined)
+    expect(original.infoHash).toBe(first.infoHash)
   })
 })

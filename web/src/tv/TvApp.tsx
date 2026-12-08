@@ -9,7 +9,8 @@ import { Details } from './Details'
 import { KEY, focusElement, focusFirst, isKey, move, rememberContent, throttleRepeat, type Direction } from './focus'
 import { MyListScreen, Search } from './Search'
 import { SettingsScreen } from './SettingsScreen'
-import { NoSourcesError, episodeName, prefetchSources, startTitle, type StartStage } from './start'
+import { NoSourcesError, episodeName, prefetchSources, rememberFalseDub, startTitle, type StartStage } from './start'
+import { readTvSettings } from './settings'
 import { meta as loadMeta } from './data'
 import { episodeLabel, isFinished, recentFor, type RecentEntry } from '../recents'
 import { useFxTier } from './fx'
@@ -30,7 +31,7 @@ type Section = 'search' | 'home' | 'continue' | 'movies' | 'series' | 'list' | '
 
 type Layer =
   | { kind: 'details'; item: CatalogMeta; back: HTMLElement | null }
-  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; badges: string[]; next?: { label: string; play: () => void }; restart: (positionMs: number) => void; sourceFailed?: () => void; back: HTMLElement | null }
+  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; badges: string[]; next?: { label: string; play: () => void }; restart: (positionMs: number) => void; sourceFailed?: () => void; falseDub?: () => void; back: HTMLElement | null }
   | { kind: 'trailer'; ytId: string; back: HTMLElement | null }
   /** Uma categoria ou produtora: as fileiras dela, com o destaque no topo. */
   | { kind: 'collection'; title: string; rows: RowDef[]; back: HTMLElement | null }
@@ -210,7 +211,16 @@ export function TvApp({ onSwitchProfile }: { onSwitchProfile?: () => void }) {
           say('Essa fonte não entregou o vídeo. Tentando outra…')
           window.setTimeout(() => playRef.current(detail, video, resumeAtMs, undefined, [...avoid, infoHash]), 50)
         } : undefined
-        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop, badges, next, restart, sourceFailed })
+        // Dizia dublado e veio sem portugues: fica lembrada, e quem quer
+        // dublado vai para a proxima fonte.
+        const falseDub = () => {
+          rememberFalseDub(infoHash)
+          if (readTvSettings().language !== 'dubbed' || !sourceFailed) return
+          popRef.current()
+          say('Essa versão dizia ser dublada, mas não tem áudio em português. Procurando outra…')
+          window.setTimeout(() => playRef.current(detail, video, resumeAtMs, undefined, [...avoid, infoHash]), 50)
+        }
+        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop, badges, next, restart, sourceFailed, falseDub })
       }, (error: unknown) => {
         if (abort.signal.aborted) return
         console.error('tv start failed', error)
@@ -423,7 +433,7 @@ export function TvApp({ onSwitchProfile }: { onSwitchProfile?: () => void }) {
         }
         return (
           <div key={key} className="tv-layer">
-            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} badges={layer.badges} next={layer.next} onRestart={layer.restart} onSourceFailed={layer.sourceFailed} onExit={pop} />
+            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} badges={layer.badges} next={layer.next} onRestart={layer.restart} onSourceFailed={layer.sourceFailed} onFalseDub={layer.falseDub} onExit={pop} />
           </div>
         )
       })}

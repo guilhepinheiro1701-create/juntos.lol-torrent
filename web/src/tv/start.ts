@@ -87,6 +87,24 @@ export function episodeName(name: string, video?: Pick<MetaVideo, 'season' | 'ep
 }
 
 const ROOMS_KEY = 'ss.tv.rooms'
+const FALSE_DUBS_KEY = 'ss.tv.falseDubs'
+
+/** Fontes que diziam ser dubladas e tocaram sem portugues: lembradas nesta TV. */
+export function falseDubs(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(FALSE_DUBS_KEY) ?? '[]') as unknown
+    return Array.isArray(list) ? list.filter((hash): hash is string => typeof hash === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function rememberFalseDub(infoHash: string) {
+  if (infoHash === '') return
+  try {
+    localStorage.setItem(FALSE_DUBS_KEY, JSON.stringify([infoHash, ...falseDubs().filter((hash) => hash !== infoHash)].slice(0, 300)))
+  } catch {}
+}
 
 /** As salas que esta TV abriu: ao comecar outro titulo, todas sao liberadas. */
 function rememberTvRoom(roomId: string) {
@@ -147,7 +165,9 @@ export async function startTitle(
   // episodio tem outro corte (abertura, creditos, ritmo): so a mesma volta no
   // quadro exato. E o worker costuma ainda ter os pedacos dela no disco.
   // Menos quando ela foi guardada como dublada por engano (dual hindi/ingles).
-  const avoided = (stream: CatalogStream) => stream.location.kind === 'torrent' && avoid.includes(stream.location.infoHash.toLowerCase())
+  // Quem quer dublado nao recebe de novo a falsa dublagem ja vista.
+  const skip = settings.language === 'dubbed' ? [...avoid, ...falseDubs()] : avoid
+  const avoided = (stream: CatalogStream) => stream.location.kind === 'torrent' && skip.includes(stream.location.infoHash.toLowerCase())
   const same = preferred && preferred.stream.location.kind === 'torrent' && !avoided(preferred.stream)
     && !(settings.language === 'dubbed' && wronglyDubbed(preferred.stream))
     && preferred.target.season === target.season && preferred.target.episode === target.episode

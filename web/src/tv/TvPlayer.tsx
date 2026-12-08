@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type Hls from 'hls.js'
 import { leaveRoom, reportPosition } from '../remoteTorrent'
-import { chooseAudio, honestBadges, isPortuguese } from './audioChoice'
+import { chooseAudio, honestBadges, isFalseDub, isPortuguese } from './audioChoice'
 import { isHeavyVideo, PACE_MS, PlaybackStats } from './playbackStats'
 import { backAction, EXIT_CONFIRM_MS, isSamePress } from './playerBack'
 import { formatClock, notePosition, takeResumeAt } from '../recents'
@@ -28,6 +28,8 @@ interface TvPlayerProps {
   onRestart: (positionMs: number) => void
   /** A fonte nao entregou o filme antes de ele comecar: tentar outra. */
   onSourceFailed?: () => void
+  /** O selo dizia dublado e as faixas nao tem portugues. */
+  onFalseDub?: () => void
   onExit: () => void
 }
 
@@ -69,7 +71,7 @@ function languageLabel(language: string, title: string, index: number): string {
   return names[language.toLowerCase()] ?? (language && language !== 'und' ? language.toUpperCase() : `Faixa ${index + 1}`)
 }
 
-export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next, onRestart, onSourceFailed, onExit }: TvPlayerProps) {
+export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next, onRestart, onSourceFailed, onFalseDub, onExit }: TvPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const [room, setRoom] = useState<RoomInfo | null>(null)
@@ -164,6 +166,12 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   useEffect(() => {
     if (failed && !everReadyRef.current) sourceFailedRef.current?.()
   }, [failed])
+  const falseDubRef = useRef(onFalseDub)
+  falseDubRef.current = onFalseDub
+  const falseDub = isFalseDub(badges, audioTracks)
+  useEffect(() => {
+    if (falseDub) falseDubRef.current?.()
+  }, [falseDub])
   const regions = room?.mediaRegions && room.mediaRegions.length > 0 ? room.mediaRegions : null
   const region = regions?.find((r) => r.n === regionN) ?? null
   const offsetMs = region ? region.startMs : (room?.mediaOffsetMs ?? 0)
