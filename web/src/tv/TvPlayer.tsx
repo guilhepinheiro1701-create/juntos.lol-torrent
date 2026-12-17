@@ -13,6 +13,7 @@ import { Backdrop } from './Backdrop'
 import { MEDIA_SOFT_TRIES, patient, Recovery } from './recovery'
 import { Icon } from './ui'
 import { readTvSettings } from './settings'
+import { formatWait, leadNeeded, leadOf, MAX_LEAD_WAIT_MS, ProductionPace, shouldSwitch, waitMs } from './slowSource'
 import { cueAt, parseVtt, type TvCue } from './vtt'
 
 interface TvPlayerProps {
@@ -30,6 +31,8 @@ interface TvPlayerProps {
   onSourceFailed?: () => void
   /** O selo dizia dublado e as faixas nao tem portugues. */
   onFalseDub?: () => void
+  /** A fonte chega mais devagar do que o filme toca: trocar por uma mais leve, deste ponto. */
+  onSlowSource?: (positionMs: number) => void
   onExit: () => void
 }
 
@@ -71,7 +74,7 @@ function languageLabel(language: string, title: string, index: number): string {
   return names[language.toLowerCase()] ?? (language && language !== 'und' ? language.toUpperCase() : `Faixa ${index + 1}`)
 }
 
-export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next, onRestart, onSourceFailed, onFalseDub, onExit }: TvPlayerProps) {
+export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next, onRestart, onSourceFailed, onFalseDub, onSlowSource, onExit }: TvPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const [room, setRoom] = useState<RoomInfo | null>(null)
@@ -384,6 +387,12 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   if (videoNow && Number.isFinite(videoNow.duration) && videoNow.duration > 0 && !regions) videoDurationRef.current = videoNow.duration * 1000 + offsetMs
   const regionRef = useRef(region)
   regionRef.current = region
+  // O ritmo do preparo no servidor, medido a cada resposta da sala.
+  const paceRef = useRef(new ProductionPace())
+  useEffect(() => { paceRef.current.note(performance.now(), region) }, [room, region])
+  const slowRef = useRef(onSlowSource)
+  slowRef.current = onSlowSource
+  const switchedRef = useRef(false)
   const regionsRef = useRef(regions)
   regionsRef.current = regions
   const prefetchTimer = useRef(0)
@@ -453,9 +462,12 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
   // segundos guardados. Tocar-parar-tocar a cada trecho e o que faz o 4K
   // parecer travado mesmo com a rede dando conta na media.
   const bigRef = useRef(false)
-  const gateRef = useRef<{ goal: number; since: number } | null>(null)
-  const armGate = useCallback((goal: number) => {
-    gateRef.current = { goal, since: performance.now() }
+  // patient: a parada foi falta de video; a espera tambem junta o que falta
+  // para o resto tocar sem parar de novo, no ritmo em que a fonte chega.
+  const gateRef = useRef<{ goal: number; since: number; patient: boolean } | null>(null)
+  const [catchUp, setCatchUp] = useState<string | null>(null)
+  const armGate = useCallback((goal: number, patient = false) => {
+    gateRef.current = { goal, since: performance.now(), patient }
     setWaiting(true)
     const video = videoRef.current
     if (video && !video.paused) video.pause()
@@ -472,14 +484,26 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
       const complete = hlsRef.current ? details?.live === false : Number.isFinite(video.duration)
       const nearEnd = (complete && video.duration - video.currentTime < gate.goal + 1)
         || (durationRef.current > 0 && durationRef.current - absRef.current() < (gate.goal + 1) * 1000)
-      if (ahead >= gate.goal || nearEnd || performance.now() - gate.since > 25_000) {
+      const waited = performance.now() - gate.since
+      let leadOk = true
+      if (gate.patient) {
+        const at = absRef.current()
+        const rate = paceRef.current.rate()
+        const need = leadNeeded(rate, durationRef.current > 0 ? durationRef.current - at : Infinity)
+        const lead = leadOf(regionRef.current, at)
+        leadOk = lead >= need
+        const left = Math.min(waitMs(rate, lead, need), MAX_LEAD_WAIT_MS - waited)
+        setCatchUp(need > 0 && !leadOk ? formatWait(left) : null)
+      }
+      if ((ahead >= gate.goal && leadOk) || nearEnd || waited > (gate.patient ? MAX_LEAD_WAIT_MS : 25_000)) {
         gateRef.current = null
+        setCatchUp(null)
         setWaiting(false)
         void video.play().catch((error: unknown) => {
           // Um novo engasgo, ou o video sendo refeito, interrompe o play: isso
           // nao e uma pausa de quem assiste, e o filme volta sozinho.
           if (error instanceof DOMException && error.name === 'AbortError') {
-            if (!gateRef.current && !userPausedRef.current) armGate(gate.goal)
+            if (!gateRef.current && !userPausedRef.current) armGate(gate.goal, gate.patient)
             return
           }
           // Se o navegador recusar tocar sozinho, mostra como pausado (OK toca).
@@ -499,7 +523,19 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
       // Com video guardado a frente, quem engasgou foi a TV. Pausar para
       // juntar mais nao ajuda: so transforma um soluco numa parada visivel.
       if (statsRef.current.stalled(bufferedAhead(video))) { setWaiting(true); return }
-      armGate(bigRef.current ? 12 : 5)
+      // Faltou video porque a fonte chega devagar demais: esperar nao basta,
+      // uma versao mais leve toca deste ponto.
+      const lighter = slowRef.current
+      const at = absRef.current()
+      const remaining = durationRef.current > 0 ? durationRef.current - at : Infinity
+      if (lighter && !switchedRef.current && shouldSwitch(paceRef.current.rate(), remaining, leadOf(regionRef.current, at))) {
+        switchedRef.current = true
+        setWaiting(true)
+        video.pause()
+        window.setTimeout(() => lighter(at), 0)
+        return
+      }
+      armGate(bigRef.current ? 12 : 5, true)
     }
     const onPlay = () => { setWaiting(false); userPausedRef.current = false; setPaused(false) }
     const onPause = () => { if (userPausedRef.current) setPaused(true) }
@@ -747,7 +783,7 @@ export function TvPlayer({ roomId, title, subtitle, backdrop, badges = [], next,
           </div>
         </div>
       ) : null}
-      {ready && (waiting || pendingSeek !== null) && !failed && !gone && !userPausedRef.current ? <div className="tvp-buffer"><div className="tv-spinner" /></div> : null}
+      {ready && (waiting || pendingSeek !== null) && !failed && !gone && !userPausedRef.current ? <div className="tvp-buffer"><div className="tv-spinner" />{catchUp !== null ? <p className="tvp-buffer-note">A fonte está chegando devagar. Juntando o filme para não parar de novo · {catchUp}</p> : null}</div> : null}
       {offline && ready && !failed && !gone ? <div className="tv-offline" role="status">Sem conexão com o servidor do juntos. O filme continua quando ela voltar.</div> : null}
       {confirmExit && ready && !failed && !gone ? <div className="tvp-exit-hint" role="status">Aperte Voltar de novo para sair</div> : null}
       {caption ? <div className={`tvp-caption${visible ? ' is-raised' : ''}`}>{caption.split('\n').map((line, i) => <span key={i}>{line}</span>)}</div> : null}

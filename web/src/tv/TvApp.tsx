@@ -11,6 +11,8 @@ import { MyListScreen, Search } from './Search'
 import { SettingsScreen } from './SettingsScreen'
 import { NoSourcesError, episodeName, prefetchSources, rememberFalseDub, startTitle, type StartStage } from './start'
 import { readTvSettings } from './settings'
+import { lighter } from './slowSource'
+import type { QualityChoice } from '../catalog/autoPick'
 import { meta as loadMeta } from './data'
 import { episodeLabel, isFinished, recentFor, type RecentEntry } from '../recents'
 import { useFxTier } from './fx'
@@ -31,7 +33,7 @@ type Section = 'search' | 'home' | 'continue' | 'movies' | 'series' | 'list' | '
 
 type Layer =
   | { kind: 'details'; item: CatalogMeta; back: HTMLElement | null }
-  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; badges: string[]; next?: { label: string; play: () => void }; restart: (positionMs: number) => void; sourceFailed?: () => void; falseDub?: () => void; back: HTMLElement | null }
+  | { kind: 'player'; roomId: string; title: string; subtitle?: string; backdrop?: string; badges: string[]; next?: { label: string; play: () => void }; restart: (positionMs: number) => void; sourceFailed?: () => void; falseDub?: () => void; slowSource?: (positionMs: number) => void; back: HTMLElement | null }
   | { kind: 'trailer'; ytId: string; back: HTMLElement | null }
   /** Uma categoria ou produtora: as fileiras dela, com o destaque no topo. */
   | { kind: 'collection'; title: string; rows: RowDef[]; back: HTMLElement | null }
@@ -175,13 +177,13 @@ export function TvApp({ onSwitchProfile }: { onSwitchProfile?: () => void }) {
   const open = useCallback((item: CatalogMeta) => push({ kind: 'details', item }), [push])
 
   const lastRestart = useRef(-Infinity)
-  const play = useCallback((detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number, preferred?: TitlePick, avoid: string[] = []) => {
+  const play = useCallback((detail: MetaDetail, video: MetaVideo | undefined, resumeAtMs: number, preferred?: TitlePick, avoid: string[] = [], quality?: QualityChoice) => {
     const abort = new AbortController()
     const subtitle = video ? `T${video.season}:E${video.episode}${video.name ? ` · ${video.name}` : ''}` : undefined
     const backdrop = backdropOf(detail)
     setStarting({ title: detail.name, subtitle, backdrop, stage: 'search', abort })
-    startTitle(detail, video, abort.signal, (stage, info) => setStarting((now) => (now && now.abort === abort ? { ...now, stage, info } : now)), resumeAtMs, preferred, avoid)
-      .then(({ roomId, badges, infoHash }) => {
+    startTitle(detail, video, abort.signal, (stage, info) => setStarting((now) => (now && now.abort === abort ? { ...now, stage, info } : now)), resumeAtMs, preferred, avoid, quality)
+      .then(({ roomId, badges, infoHash, resolution }) => {
         if (abort.signal.aborted) return
         setStarting(null)
         const following = video ? nextEpisode(detail, video) : undefined
@@ -220,7 +222,15 @@ export function TvApp({ onSwitchProfile }: { onSwitchProfile?: () => void }) {
           say('Essa versão dizia ser dublada, mas não tem áudio em português. Procurando outra…')
           window.setTimeout(() => playRef.current(detail, video, resumeAtMs, undefined, [...avoid, infoHash]), 50)
         }
-        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop, badges, next, restart, sourceFailed, falseDub })
+        // Chega mais devagar do que toca: uma versao mais leve, deste ponto.
+        // Sem uma qualidade abaixo, outra fonte da mesma.
+        const slowSource = avoid.length < MAX_SOURCE_RETRIES && infoHash !== '' ? (positionMs: number) => {
+          popRef.current()
+          const down = lighter(resolution)
+          say(down ? 'Essa versão chega mais devagar do que o filme toca. Trocando por uma mais leve…' : 'Essa fonte chega mais devagar do que o filme toca. Trocando por outra…')
+          window.setTimeout(() => playRef.current(detail, video, positionMs, undefined, [...avoid, infoHash], down ?? (resolution as QualityChoice)), 50)
+        } : undefined
+        push({ kind: 'player', roomId, title: video ? episodeName(detail.name, video) : detail.name, subtitle: video?.name, backdrop, badges, next, restart, sourceFailed, falseDub, slowSource })
       }, (error: unknown) => {
         if (abort.signal.aborted) return
         console.error('tv start failed', error)
@@ -433,7 +443,7 @@ export function TvApp({ onSwitchProfile }: { onSwitchProfile?: () => void }) {
         }
         return (
           <div key={key} className="tv-layer">
-            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} badges={layer.badges} next={layer.next} onRestart={layer.restart} onSourceFailed={layer.sourceFailed} onFalseDub={layer.falseDub} onExit={pop} />
+            <TvPlayer roomId={layer.roomId} title={layer.title} subtitle={layer.subtitle} backdrop={layer.backdrop} badges={layer.badges} next={layer.next} onRestart={layer.restart} onSourceFailed={layer.sourceFailed} onFalseDub={layer.falseDub} onSlowSource={layer.slowSource} onExit={pop} />
           </div>
         )
       })}

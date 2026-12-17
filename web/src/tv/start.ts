@@ -1,4 +1,4 @@
-import { raceGroups, raceQueue, rankStreams } from '../catalog/autoPick'
+import { raceGroups, raceQueue, rankStreams, type QualityChoice } from '../catalog/autoPick'
 import type { TitlePick } from '../catalog/MetaDetails'
 import { isForeignDual, parseStreams, type CatalogStream, type StreamTarget } from '../catalog/streams'
 import { fetchSwarmHealth } from '../catalog/swarmHealth'
@@ -144,10 +144,13 @@ export async function startTitle(
   preferred?: TitlePick,
   /** Fontes que ja falharam nesta tentativa de assistir: ficam de fora. */
   avoid: readonly string[] = [],
-): Promise<{ roomId: string; badges: string[]; infoHash: string }> {
+  /** No lugar da qualidade das configuracoes (troca por uma versao mais leve). */
+  qualityOverride?: QualityChoice,
+): Promise<{ roomId: string; badges: string[]; infoHash: string; resolution: string }> {
   const target = targetFor(detail, video)
   releaseTvRooms()
   const settings = readTvSettings()
+  const quality = qualityOverride ?? settings.quality
   const toPick = (stream: CatalogStream): TitlePick => ({
     stream,
     target,
@@ -188,12 +191,12 @@ export async function startTitle(
     const found = await cachedSources(target, signal)
     if (signal.aborted) throw new DOMException('cancelled', 'AbortError')
     const live = await fetchSwarmHealth(found, signal).catch(() => undefined)
-    const ranked = rankStreams(found, settings.quality, settings.language, true, live)
+    const ranked = rankStreams(found, quality, settings.language, true, live)
     const queue = raceQueue(ranked, live).filter((stream) => stream.location.kind === 'torrent' && !avoided(stream))
     if (queue.length === 0) throw new NoSourcesError()
 
     // O idioma e a qualidade das configuracoes disputam antes dos outros.
-    const groups = raceGroups(queue, settings.quality, settings.language, RACE_SIZE, live)
+    const groups = raceGroups(queue, quality, settings.language, RACE_SIZE, live)
 
     let round = 0
     for (const group of groups) {
@@ -228,7 +231,7 @@ export async function startTitle(
   rememberStart(room.roomID, used, resumeAtMs)
   rememberTvRoom(room.roomID)
   const infoHash = used.stream.location.kind === 'torrent' ? used.stream.location.infoHash.toLowerCase() : ''
-  return { roomId: room.roomID, badges: badgesFor(used.stream), infoHash }
+  return { roomId: room.roomID, badges: badgesFor(used.stream), infoHash, resolution: used.stream.resolution }
 }
 
 /** Marcada como dublada so por dizer "dual", antes de isForeignDual existir. */
